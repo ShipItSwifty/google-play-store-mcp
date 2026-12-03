@@ -92,9 +92,9 @@ enum PlayTools {
         "packageName",
         "The app's package name, e.g. com.example.app. Optional when the server has GOOGLE_PLAY_PACKAGE_NAME set.")
 
-    /// Every read tool: releases and reviews, store presence, Android vitals, then the raw read
-    /// passthrough.
-    static let readSpecs: [ToolSpec] = releaseSpecs + storeReadSpecs + vitalsSpecs + rawSpecs
+    /// Every read tool: releases and reviews, store presence, the product catalog, Android vitals,
+    /// then the raw read passthrough.
+    static let readSpecs: [ToolSpec] = releaseSpecs + storeReadSpecs + monetizationReadSpecs + vitalsSpecs + rawSpecs
 
     /// Read tools over the Play Developer API: tracks, artifacts, reviews, and edit validation.
     static let releaseSpecs: [ToolSpec] = [
@@ -286,8 +286,9 @@ enum PlayTools {
     private static let trackArgument = ToolArgument.string(
         "track", "Track name: internal, alpha, beta, or production.", required: true)
 
-    /// Every write tool: releases, rollouts, replies, and Data safety, then store presence.
-    static let writeSpecs: [ToolSpec] = releaseWriteSpecs + storeWriteSpecs
+    /// Every write tool: releases, rollouts, replies, and Data safety, then store presence, then
+    /// the product catalog.
+    static let writeSpecs: [ToolSpec] = releaseWriteSpecs + storeWriteSpecs + monetizationWriteSpecs
 
     /// Write tools for releases, rollouts, review replies, and the Data safety declaration.
     static let releaseWriteSpecs: [ToolSpec] = [

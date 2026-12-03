@@ -163,6 +163,17 @@ struct ToolArguments: Sendable {
         return value
     }
 
+    /// The names of the arguments the call gave a value: not `null`, and not an empty string,
+    /// which ``string(_:)`` reads as absent too.
+    var suppliedKeys: Set<String> {
+        Set(
+            values.compactMap { key, value in
+                if value.isNull { return nil }
+                if let text = value.stringValue, text.isEmpty { return nil }
+                return key
+            })
+    }
+
     /// An optional string argument. Empty strings read as absent.
     func string(_ key: String) -> String? {
         guard let value = values[key]?.stringValue, !value.isEmpty else { return nil }

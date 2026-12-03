@@ -11,8 +11,9 @@ exercised against a real Play Console account (see [Verification status](#verifi
 
 On connect, the server also sends the host a short set of **instructions**: start with
 `play_release_overview`, the 7-day review window, check vitals before advancing a rollout, which
-store presence tool answers what, use `play_api_get` only when no typed tool fits, the Data safety
-limitation, and whether writes are enabled. Most hosts fold these into the agent's context, so the agent does not have to learn
+store presence tool answers what, which product catalog tool answers what, use `play_api_get` only
+when no typed tool fits, the Data safety limitation, and whether writes are enabled (including that
+catalog writes are not edit-scoped). Most hosts fold these into the agent's context, so the agent does not have to learn
 them by failing a call.
 
 Every tool returns a readable text summary **and** the same data as MCP `structuredContent`
@@ -37,6 +38,12 @@ values without parsing it.
 | `play_list_error_issues` | read | mocked only | Crash and ANR clusters, filtered by `errorType` and `versionCode`, by report count or affected users |
 | `play_list_error_reports` | read | mocked only | Individual reports with stack traces for one issue; each trace cut at 6,000 characters |
 | `play_list_vitals_anomalies` | read | mocked only | Regressions Google's anomaly detection flagged, optionally within the last N days |
+| `play_list_subscriptions` | read | mocked only | Subscriptions with each base plan's state, type, billing period, a few prices, and offer counts; `productIds` reads chosen ones in full |
+| `play_list_subscription_offers` | read | mocked only | Subscription offers (state, phases, regions, tags) for one base plan, one subscription, or the whole app; `offerIds` reads chosen ones |
+| `play_list_one_time_products` | read | mocked only | One-time products with each purchase option's state, buy or rent, and a few prices; `productIds` reads chosen ones in full |
+| `play_list_one_time_product_offers` | read | mocked only | One-time product offers (discounted, pre-order, game reward) for one purchase option or one product; `offerIds` reads chosen ones |
+| `play_list_in_app_products` | read | mocked only | Managed products through the older `inappproducts` API, with status, default price, and titles |
+| `play_convert_region_prices` | read | mocked only | One price converted to every Play region using Google's exchange rates and pricing rules |
 | `play_api_get` | read | mocked only | Any single `GET` on either API, Google's JSON verbatim, for reads no typed tool covers |
 | `play_update_rollout` | write | encoding only | Change the staged-rollout fraction |
 | `play_halt_rollout` | write | encoding only | Halt an in-progress rollout, keeping its fraction |
@@ -52,11 +59,19 @@ values without parsing it.
 | `play_upload_images` | write | mocked only | Upload PNG/JPEG listing images from local files, optionally replacing the existing ones of that type |
 | `play_delete_images` | write | mocked only | Delete images by id, or every image of a type and language with `confirmDeleteAll` |
 | `play_set_track_testers` | write | mocked only | Replace a testing track's tester Google Groups |
+| `play_manage_subscription` | write | mocked only | Create, update, or delete a subscription (immediate, not edit-scoped) |
+| `play_manage_base_plan` | write | mocked only | Activate, deactivate, or delete a base plan, or migrate its legacy subscribers to current prices |
+| `play_manage_subscription_offer` | write | mocked only | Create, update, activate, deactivate, or delete a subscription offer |
+| `play_manage_one_time_product` | write | mocked only | Create or update a one-time product (`allowMissing` creates), or delete it |
+| `play_manage_purchase_options` | write | mocked only | Activate, deactivate, or delete a one-time product's purchase options |
+| `play_manage_one_time_product_offer` | write | mocked only | Create or update, activate, deactivate, cancel, or delete one-time product offers |
+| `play_manage_in_app_product` | write | mocked only | Insert, patch, replace, or delete a managed product through the older `inappproducts` API |
 
 ### Changes already in review
 
-Every write that commits an edit (all of the above except `play_reply_to_review` and
-`play_upload_data_safety_labels`) takes two optional arguments:
+Every write that commits an edit (all of the above except `play_reply_to_review`,
+`play_upload_data_safety_labels`, and the `play_manage_*` product catalog tools) takes two optional
+arguments:
 
 - `changesInReviewBehavior`: Play's own default **cancels changes already in review** and
   resubmits them with yours, which could quietly restart a teammate's store-listing review. These
@@ -74,7 +89,9 @@ on a dropped connection, `408`, `429`, and retryable `5xx` responses. Edit creat
 uploads, `PATCH` updates, Data safety submissions, and replies are never retried, since repeating
 them is not safe. Vitals metric queries are `POST …:query`
 requests; they only read, but no `POST` is retried, so a transient failure there is reported
-rather than repeated.
+rather than repeated. The same holds for the product catalog's read-only `POST`s
+(`pricing:convertRegionPrices` and the offer `batchGet`s): a transient failure is reported, not
+repeated.
 
 ### Android vitals
 
@@ -122,8 +139,10 @@ a *real* staged rollout is still unproven — it needs an app with a live rollou
 
 **mocked only** — `play_upload_and_release` end to end, `play_promote_release`,
 `play_resume_rollout`, `play_complete_rollout`, `play_reply_to_review`,
-`play_upload_data_safety_labels`, and every store presence tool (listings, images, app details,
-testers, country availability) are proven only against mocked HTTP. So are every vitals tool and
+`play_upload_data_safety_labels`, every store presence tool (listings, images, app details,
+testers, country availability), and every product catalog tool (subscriptions, base plans, offers,
+one-time products, purchase options, in-app products, price conversion) are proven only against
+mocked HTTP; the catalog tools' request shapes follow Google's published discovery document. So are every vitals tool and
 `play_api_get`: their request shapes follow Google's published Reporting API discovery document,
 and the live suite has a read-only vitals check, but none has yet been run against a real
 account. The rollout and promotion
@@ -178,6 +197,97 @@ Play review like any other commit.
 | `edits.countryavailability.get` | `play_get_track_audience` |
 | `applications.dataSafety` | `play_upload_data_safety_labels` |
 
+### Product catalog
+
+Subscriptions, base plans, offers, one-time products, purchase options, and in-app products are
+**not edit-scoped**: there is no edit and no commit. Every catalog write takes effect the moment
+Google accepts it and cannot be undone by deleting an edit, so `changesInReviewBehavior` does not
+apply and the write tools take no commit arguments. Read first, show the user the change, then
+write.
+
+- Text output summarizes: per base plan or purchase option, its state, type, billing period, the
+  number of regional prices, and at most three of them (the largest markets first) followed by
+  "+N more". A subscription with 170 regional prices stays a few lines. `structuredContent`
+  carries every resource as Google returned it, unknown fields included.
+- Changes use flat arguments for the ids plus one `body` JSON object (the Google resource). Ids
+  missing from `body` are filled in from the arguments; ids that disagree are refused.
+  `updateMask` defaults to the top-level fields `body` sets. `regionsVersion` (Google's
+  `regionsVersion.version`, for example `2022/02`), `allowMissing`, and `latencyTolerance` are
+  typed arguments. An argument the chosen `action` does not use is refused rather than ignored.
+- Confirmation is required before deleting a subscription, base plan, subscription offer, one-time
+  product, purchase option, one-time product offer, or in-app product (`confirmDelete`), before
+  migrating base plan prices (`confirmPriceMigration`), and before cancelling a one-time product
+  offer (`confirmCancel`, since it cancels pending pre-orders). The refusal names what would change.
+- `play_list_subscriptions` counts offers per base plan by listing the app's offers with `-`
+  wildcards, up to five pages of 1,000; a capped or refused count is reported as such, and
+  `includeOfferCounts: false` skips it.
+- Product, base plan, purchase option, and offer ids are percent-encoded as one path segment;
+  `.`, `..`, and `:` (which would start a custom method) are refused.
+- `inappproducts` is the older API. Google has stopped supporting it for subscriptions, and
+  products converted to the new one-time product model in the Play Console can only be managed
+  through `monetization.onetimeproducts`. It remains supported for managed products
+  ([June 2023 changes](https://android-developers.googleblog.com/2023/06/changes-to-google-play-developer-api-june-2023.html),
+  [one-time products, July 2025](https://android-developers.googleblog.com/2025/07/new-tools-to-help-drive-success-for-one-time-products.html)).
+  Its `maxResults` and `startIndex` are deprecated and ignored; the tool pages with `pageToken`.
+
+#### Coverage of Google's methods
+
+| Google method | Tool |
+|---|---|
+| `monetization.convertRegionPrices` | `play_convert_region_prices` |
+| `monetization.subscriptions.list` | `play_list_subscriptions` |
+| `monetization.subscriptions.get` | `play_list_subscriptions` with one `productIds` entry |
+| `monetization.subscriptions.batchGet` | `play_list_subscriptions` with several `productIds` |
+| `monetization.subscriptions.create` | `play_manage_subscription` `create` |
+| `monetization.subscriptions.patch` | `play_manage_subscription` `update` |
+| `monetization.subscriptions.delete` | `play_manage_subscription` `delete` with `confirmDelete` |
+| `monetization.subscriptions.archive` | Not exposed. Deprecated in the discovery document: "subscription archiving is not supported." |
+| `monetization.subscriptions.batchUpdate` | Not exposed; `play_manage_subscription` `update` covers each subscription. |
+| `monetization.subscriptions.basePlans.activate` | `play_manage_base_plan` `activate` |
+| `monetization.subscriptions.basePlans.deactivate` | `play_manage_base_plan` `deactivate` |
+| `monetization.subscriptions.basePlans.delete` | `play_manage_base_plan` `delete` with `confirmDelete` |
+| `monetization.subscriptions.basePlans.migratePrices` | `play_manage_base_plan` `migratePrices` with `confirmPriceMigration` |
+| `monetization.subscriptions.basePlans.batchMigratePrices` | Not exposed; `migratePrices` covers each base plan. |
+| `monetization.subscriptions.basePlans.batchUpdateStates` | Not exposed; `activate` and `deactivate` cover each base plan. |
+| `monetization.subscriptions.basePlans.offers.list` | `play_list_subscription_offers`; also `play_list_subscriptions` offer counts |
+| `monetization.subscriptions.basePlans.offers.get` | `play_list_subscription_offers` with one `offerIds` entry |
+| `monetization.subscriptions.basePlans.offers.batchGet` | `play_list_subscription_offers` with several `offerIds` |
+| `monetization.subscriptions.basePlans.offers.create` | `play_manage_subscription_offer` `create` |
+| `monetization.subscriptions.basePlans.offers.patch` | `play_manage_subscription_offer` `update` |
+| `monetization.subscriptions.basePlans.offers.delete` | `play_manage_subscription_offer` `delete` with `confirmDelete` |
+| `monetization.subscriptions.basePlans.offers.activate` | `play_manage_subscription_offer` `activate` |
+| `monetization.subscriptions.basePlans.offers.deactivate` | `play_manage_subscription_offer` `deactivate` |
+| `monetization.subscriptions.basePlans.offers.batchUpdate` | Not exposed; `update` covers each offer. |
+| `monetization.subscriptions.basePlans.offers.batchUpdateStates` | Not exposed; `activate` and `deactivate` cover each offer. |
+| `monetization.onetimeproducts.list` | `play_list_one_time_products` |
+| `monetization.onetimeproducts.get` | `play_list_one_time_products` with one `productIds` entry |
+| `monetization.onetimeproducts.batchGet` | `play_list_one_time_products` with several `productIds` |
+| `monetization.onetimeproducts.patch` | `play_manage_one_time_product` `update` (`allowMissing` creates) |
+| `monetization.onetimeproducts.delete` | `play_manage_one_time_product` `delete` with `confirmDelete` |
+| `monetization.onetimeproducts.batchUpdate` | Not exposed; `update` covers each product. |
+| `monetization.onetimeproducts.batchDelete` | Not exposed; `delete` covers each product. |
+| `monetization.onetimeproducts.purchaseOptions.batchUpdateStates` | `play_manage_purchase_options` `activate` or `deactivate` (one request for every option given) |
+| `monetization.onetimeproducts.purchaseOptions.batchDelete` | `play_manage_purchase_options` `delete` with `confirmDelete`; one request per option, since Google requires each request in a batch to name a different product |
+| `monetization.onetimeproducts.purchaseOptions.offers.list` | `play_list_one_time_product_offers` |
+| `monetization.onetimeproducts.purchaseOptions.offers.batchGet` | `play_list_one_time_product_offers` with `offerIds` (Google has no single-offer get) |
+| `monetization.onetimeproducts.purchaseOptions.offers.batchUpdate` | `play_manage_one_time_product_offer` `update` (one offer per call; `allowMissing` creates) |
+| `monetization.onetimeproducts.purchaseOptions.offers.activate` | `play_manage_one_time_product_offer` `activate` |
+| `monetization.onetimeproducts.purchaseOptions.offers.deactivate` | `play_manage_one_time_product_offer` `deactivate` |
+| `monetization.onetimeproducts.purchaseOptions.offers.cancel` | `play_manage_one_time_product_offer` `cancel` with `confirmCancel` |
+| `monetization.onetimeproducts.purchaseOptions.offers.batchDelete` | `play_manage_one_time_product_offer` `delete` with `confirmDelete` |
+| `monetization.onetimeproducts.purchaseOptions.offers.batchUpdateStates` | Not exposed; `activate`, `deactivate`, and `cancel` cover each offer. |
+| `inappproducts.list` | `play_list_in_app_products` |
+| `inappproducts.get` | `play_list_in_app_products` with one `skus` entry |
+| `inappproducts.batchGet` | `play_list_in_app_products` with several `skus` |
+| `inappproducts.insert` | `play_manage_in_app_product` `insert` |
+| `inappproducts.patch` | `play_manage_in_app_product` `patch` |
+| `inappproducts.update` | `play_manage_in_app_product` `update` (`allowMissing` creates) |
+| `inappproducts.delete` | `play_manage_in_app_product` `delete` with `confirmDelete` |
+| `inappproducts.batchUpdate` | Not exposed; `update` covers each product. |
+| `inappproducts.batchDelete` | Not exposed; `delete` covers each product. |
+
+Purchases, orders, and refunds are not part of the catalog tools.
+
 ### What the Play API cannot do
 
 `applications.dataSafety` is **write-only**. There is no endpoint that reads back the current
@@ -205,3 +315,6 @@ Play Developer Reporting API. An app or version with little usage may return no 
 - "Draft replies to this week's unreplied 1-star reviews on version 412, and post the ones I approve."
 - "Which languages have no feature graphic, and which short descriptions are over 80 characters?"
 - "Translate the en-US short description into de-DE and fr-FR and update both listings in one commit." (needs writes)
+- "Which subscription base plans are still drafts, and which have no offers?"
+- "What would 4.99 USD be in every region? Show Japan and Brazil."
+- "Deactivate the winter offer on premium_monthly's monthly base plan." (needs writes; applies immediately)

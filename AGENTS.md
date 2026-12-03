@@ -25,7 +25,10 @@ Extracted from [ShipItSwifty](https://github.com/ShipItSwifty/shipitswifty), whi
 - `Package.swift`
 - `Sources/GooglePlayKit/GooglePlayReadAPI.swift` — the edit lifecycle, and the most subtle code here
 - `Sources/GooglePlayMCPServer/Tools/PlayTools.swift` — the tool catalog and the write gate
-  (vitals tools in `VitalsTools.swift`, the raw passthrough in `APIGetTool.swift`)
+  (vitals tools in `VitalsTools.swift`, the raw passthrough in `APIGetTool.swift`, product catalog
+  tools in `MonetizationTools.swift` and `MonetizationWriteTools.swift`)
+- `Sources/GooglePlayKit/GooglePlayMonetizationAPI.swift` — the catalog API: not edit-scoped, so
+  every write is live the moment Google accepts it
 - `Sources/GooglePlayKit/GooglePlayReportingClient.swift` — the second API, and its freshness handling
 - `Tests/GooglePlayKitTests/GooglePlayReadAPITests.swift`
 
@@ -86,6 +89,13 @@ Extracted from [ShipItSwifty](https://github.com/ShipItSwifty/shipitswifty), whi
 16. **Bulk deletes need an explicit confirmation.** Deleting every listing or every image of a
     type takes `confirmDeleteAll: true`, and clearing a track's testers `confirmRemoveAll: true`;
     without it the tool fails, naming what would be deleted, before any request.
+17. **Product catalog writes are not edit-scoped.** Subscriptions, base plans, offers, one-time
+    products, purchase options, and in-app products change the moment Google accepts the request;
+    there is no edit to delete and no commit. The `play_manage_*` tools therefore take no
+    `commitArguments`, and every delete, a base plan price migration, and a one-time product offer
+    cancel need an explicit `confirmDelete`, `confirmPriceMigration`, or `confirmCancel`, refused
+    by name before any request. Catalog ids also go through `GooglePlayClient.monetizationSegment`,
+    which refuses `:` so an id cannot start a custom method (`…:archive`).
 
 ## MCP SDK and protocol
 
@@ -105,8 +115,9 @@ Extracted from [ShipItSwifty](https://github.com/ShipItSwifty/shipitswifty), whi
 
 1. Add a `ToolSpec` to the right list: `PlayTools.releaseSpecs` or `PlayTools.releaseWriteSpecs` in
    `Sources/GooglePlayMCPServer/Tools/PlayTools.swift`, `PlayTools.storeReadSpecs` or
-   `PlayTools.storeWriteSpecs` in `StoreListingTools.swift`, `PlayTools.vitalsSpecs` in
-   `VitalsTools.swift`, or `PlayTools.rawSpecs` in `APIGetTool.swift`. `readSpecs` and `writeSpecs`
+   `PlayTools.storeWriteSpecs` in `StoreListingTools.swift`, `PlayTools.monetizationReadSpecs` in
+   `MonetizationTools.swift` or `PlayTools.monetizationWriteSpecs` in `MonetizationWriteTools.swift`,
+   `PlayTools.vitalsSpecs` in `VitalsTools.swift`, or `PlayTools.rawSpecs` in `APIGetTool.swift`. `readSpecs` and `writeSpecs`
    concatenate the lists. The JSON Schema is derived from the
    `arguments` array, so there is no separate schema to update and no dispatch `switch` to extend.
    Declare constraints on the argument (`allowedValues`, `minimum`/`maximum`,
@@ -115,9 +126,11 @@ Extracted from [ShipItSwifty](https://github.com/ShipItSwifty/shipitswifty), whi
    `GOOGLE_PLAY_ENABLE_WRITES` and sets the `destructiveHint` the host shows the user. If it
    commits an edit, append `commitArguments` and pass `arguments.commitOptions()` through.
 3. Return `try .rendered(text, structured: ToolOutput.X(...))`: readable text plus a `Codable`
-   payload (declared in `Tools/ToolOutput.swift`) for `structuredContent`. MCP requires it to be
+   payload (declared in `Tools/ToolOutput.swift`, or `Tools/MonetizationOutput.swift` for the
+   catalog) for `structuredContent`. MCP requires it to be
    an object, so wrap lists.
-4. Back it with a method on `GooglePlayClient` (in `GooglePlayReadAPI.swift`) or
+4. Back it with a method on `GooglePlayClient` (in `GooglePlayReadAPI.swift`, or the file for its
+   area, such as `GooglePlayMonetizationAPI.swift`) or
    `GooglePlayReportingClient` rather than assembling requests in the tool handler.
    The host-facing `title` is derived from the name (`play_list_apks` → "List APKs"); pass
    `title:` when that reads badly.
@@ -148,6 +161,15 @@ Extracted from [ShipItSwifty](https://github.com/ShipItSwifty/shipitswifty), whi
   `slowStartRate` and `errorCount` reject queries without `startType` / `reportType`, which the
   client always adds. Metric queries are `POST …:query`: reads, but never retried (invariant 9).
   Error issue and report searches default to the last 24 hours unless given an interval.
+- **Product catalog changes are immediate (invariant 17).** `monetization.subscriptions.archive`
+  is deprecated and unsupported, so it has no tool. Batch variants (`batchUpdate`,
+  `batchUpdateStates`, `batchMigratePrices`, `batchDelete` of products) are not exposed: the
+  single-item tools cover them. `purchaseOptions.batchDelete` rejects two requests for the same
+  product, so the library sends one request per option. One-time product offers have no
+  single-item `get` (only a `POST` `batchGet`), and `onetimeproducts.patch` is the one method on a
+  lower-case `onetimeproducts` path. `inappproducts` is the older API: unsupported for
+  subscriptions, and products converted to the new one-time product model must use
+  `monetization.onetimeproducts`. Purchases, orders, and refunds are out of scope.
 - **Replies are public and immediate.** `reviews.reply` is not edit-scoped and has no draft state;
   Play rejects replies over about 350 characters.
 

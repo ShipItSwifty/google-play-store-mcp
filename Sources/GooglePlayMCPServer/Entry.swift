@@ -147,6 +147,11 @@ struct GooglePlayMCP {
             play_upload_images replaceExisting rather than deleting first. Deleting every listing or every \
             image of a type needs confirmDeleteAll. play_set_track_testers replaces the whole group list. \
             play_upload_data_safety_labels replaces the whole Data safety declaration.
+            Product catalog writes (play_manage_subscription, play_manage_base_plan, \
+            play_manage_subscription_offer, play_manage_one_time_product, play_manage_purchase_options, \
+            play_manage_one_time_product_offer, play_manage_in_app_product) are not edit-scoped: each \
+            takes effect immediately, with no commit and no undo. Read the item first, show the user the \
+            change, and pass confirmDelete, confirmCancel, or confirmPriceMigration only after they agree.
             """
             : """
             Write tools are disabled (GOOGLE_PLAY_ENABLE_WRITES is unset), so every tool is read-only. \
@@ -173,6 +178,11 @@ struct GooglePlayMCP {
             Store presence: play_store_listing_overview returns app details, every localized listing, and \
             image counts per language in one call (pass language for one listing uncut); play_list_images \
             gives image ids; play_get_track_audience shows a track's tester Google Groups and countries.
+            Product catalog: play_list_subscriptions (base plans, prices, offer counts), \
+            play_list_subscription_offers, play_list_one_time_products, play_list_one_time_product_offers, \
+            and play_list_in_app_products (the older inappproducts API) summarize; structuredContent has \
+            every price. play_convert_region_prices converts one price to every region. Catalog calls \
+            are not edit-scoped and open no edit.
             play_api_get is a raw GET for reads no typed tool covers; prefer the typed tools.
             Data safety is write-only in the Play API; it cannot be read back or verified here.
             \(writes)
@@ -182,7 +192,8 @@ struct GooglePlayMCP {
     static let usage = """
         google-play-store-mcp — MCP server for the Google Play Developer API
         (tracks, staged rollouts, uploaded bundles and APKs, user reviews, store listings
-        and images, app details, track testers and countries) and the Play Developer
+        and images, app details, track testers and countries, subscriptions, one-time
+        products, offers, and regional pricing) and the Play Developer
         Reporting API (Android vitals: crash and ANR rates, error clusters).
 
         USAGE:

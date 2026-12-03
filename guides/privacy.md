@@ -23,7 +23,10 @@ no telemetry, analytics, or crash reporting. We cannot see your credentials, app
   reviewer names and review text), and Android vitals: aggregate crash, ANR, and performance
   rates, error clusters, and individual error reports with stack traces and device models. It can
   also include store presence: listing text, listing image URLs and hashes, the app's public
-  contact details, tester Google Group addresses, and track country availability.
+  contact details, tester Google Group addresses, and track country availability. Product catalog
+  reads return subscriptions, base plans, offers, one-time products, and in-app products: their
+  ids, titles and descriptions, regional prices, and offer settings. Price conversion sends the
+  price you give to Google and returns its regional equivalents.
 - **Raw reads.** The `play_api_get` tool performs a single read the agent chooses on either API.
   Some of those reads (orders, purchases, voided purchases) return customer purchase data; the
   tool only reads, and only when the agent calls it.
@@ -31,6 +34,11 @@ no telemetry, analytics, or crash reporting. We cannot see your credentials, app
   from a local file, publish a release, change or halt a rollout, reply to a review, submit a Data
   safety CSV (inline or read from a local file), change or delete store listings and app details,
   upload listing images from local files or delete them, or replace a track's tester Google Groups.
+  Product catalog writes create, change, activate, deactivate, or delete subscriptions, base
+  plans, offers, one-time products, purchase options, and in-app products, cancel one-time product
+  offers, and migrate a base plan's subscribers to current prices. These take effect immediately
+  rather than through a Play edit; deletes, cancellations, and price migrations need an explicit
+  confirmation argument.
 - **Optional federated sign-in.** If you configure GitHub Actions Workload Identity Federation,
   it also contacts GitHub's OIDC endpoint and Google's STS and IAM Credentials endpoints.
 - **Storage.** It creates no database and does not persist Play data or credentials. Standard

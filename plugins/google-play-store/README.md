@@ -1,9 +1,10 @@
 # Google Play Store by ShipItSwifty
 
-Inspect your Android app's Google Play releases, recent reviews, store listings, and Android vitals
-(crash and ANR rates, error clusters with stack traces) from Claude, and optionally
-advance, halt, resume, or complete a staged rollout, promote a build between tracks, reply to
-reviews, or update store listings, images, app details, and testers. This independent MIT-licensed plugin is maintained by
+Inspect your Android app's Google Play releases, recent reviews, store listings, subscriptions
+and in-app products, and Android vitals (crash and ANR rates, error clusters with stack traces)
+from Claude, and optionally advance, halt, resume, or complete a staged rollout, promote a build
+between tracks, reply to reviews, update store listings, images, app details, and testers, or
+manage subscriptions, offers, and one-time products. This independent MIT-licensed plugin is maintained by
 ShipItSwifty and is not affiliated with or endorsed by Google.
 
 ## What it includes
@@ -69,14 +70,19 @@ client and access token in process memory; it does not create a database or pers
 Claude's handling of conversation content follows your Claude account's settings and policies.
 
 Review results can contain reviewer names and review text. Store presence results contain listing
-text, image URLs, the app's public contact details, and tester Google Group addresses. Vitals results contain aggregate
+text, image URLs, the app's public contact details, and tester Google Group addresses. Product
+catalog results contain product ids, titles and descriptions, prices per region, and offer
+settings. Vitals results contain aggregate
 rates and error reports with stack traces and device models. The `play_api_get` tool can make any
 single read on either API; some of those reads return customer purchase data. Reads of release
 state create and delete temporary Play edits without committing them. Enabled write tools can upload a build
 from a local file, publish or promote a release, change, halt, resume, or complete a rollout,
 post a public reply to a review, submit a Data safety CSV, change or delete store listings and
-app details, upload listing images from local files or delete them, or replace a track's tester
-Google Groups. By default a write fails rather
+app details, upload listing images from local files or delete them, replace a track's tester
+Google Groups, or create, change, activate, deactivate, or delete subscriptions, base plans,
+offers, one-time products, purchase options, and in-app products, and migrate subscribers to new
+prices. Product catalog changes are not edit-scoped: they take effect immediately, and deletes,
+price migrations, and offer cancellations need explicit confirmation. By default a write fails rather
 than cancel changes already in Play review. The skills ask for confirmation before changing
 Play state.
 

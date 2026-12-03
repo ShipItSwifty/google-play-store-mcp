@@ -22,6 +22,10 @@ Console account. You do this once per developer account.
    - Rollout and release tools: **Release to production, exclude devices, and use Play App
      Signing**, or **Release apps to testing tracks** for non-production tracks.
    - Store listing, image, and app detail writes: **Manage store presence**.
+   - Product catalog writes (the `play_manage_*` tools): **Manage store presence**, which Play
+     Console describes as covering pricing, in-app products, and pricing templates. Catalog reads
+     use the read permission above. Google does not document a permission per API method; if a
+     catalog call returns `403`, check these first.
    - `play_set_track_testers`: **Manage testing tracks and edit tester lists**.
    - `play_upload_data_safety_labels`: **Manage policy declarations**.
 4. Point the server at the key file (see [Credentials](#credentials)).
