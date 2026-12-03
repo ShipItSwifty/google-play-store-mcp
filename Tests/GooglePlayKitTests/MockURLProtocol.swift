@@ -12,6 +12,8 @@ struct MockHTTPResponse: Sendable {
     let body: Data
     var transportError: URLError? = nil
     var headers: [String: String] = [:]
+    /// When set, the request is answered with a `302` to this URL instead of `statusCode`/`body`.
+    var redirect: URL? = nil
 
     static func json(_ json: String, statusCode: Int = 200) -> MockHTTPResponse {
         MockHTTPResponse(statusCode: statusCode, body: Data(json.utf8))
@@ -40,6 +42,9 @@ struct RecordedRequest: Sendable {
     /// The path exactly as sent, percent-escapes intact, for asserting on encoding.
     var encodedPath: String = ""
     var contentType: String? = nil
+    var host: String? = nil
+    /// The `Authorization` header as sent.
+    var authorization: String? = nil
 }
 
 /// A `URLProtocol` that answers requests from a per-session handler.
@@ -131,13 +136,24 @@ final class MockURLProtocol: URLProtocol, @unchecked Sendable {
                     encodedPath: request.url.flatMap {
                         URLComponents(url: $0, resolvingAgainstBaseURL: false)?.percentEncodedPath
                     } ?? "",
-                    contentType: request.value(forHTTPHeaderField: "Content-Type")
+                    contentType: request.value(forHTTPHeaderField: "Content-Type"),
+                    host: request.url?.host,
+                    authorization: request.value(forHTTPHeaderField: "Authorization")
                 ))
         }
 
         let mock = handler(request)
         if let error = mock.transportError {
             client?.urlProtocol(self, didFailWithError: error)
+            return
+        }
+        if let target = mock.redirect {
+            let redirect = HTTPURLResponse(
+                url: request.url!, statusCode: 302, httpVersion: "HTTP/1.1", headerFields: ["Location": target.absoluteString])!
+            var next = request
+            next.url = target
+            client?.urlProtocol(self, wasRedirectedTo: next, redirectResponse: redirect)
+            client?.urlProtocolDidFinishLoading(self)
             return
         }
         let response = HTTPURLResponse(

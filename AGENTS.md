@@ -28,9 +28,12 @@ Extracted from [ShipItSwifty](https://github.com/ShipItSwifty/shipitswifty), whi
 - `Sources/GooglePlayMCPServer/Tools/PlayTools.swift` — the tool catalog and the write gate
   (vitals tools in `VitalsTools.swift`, the raw passthrough in `APIGetTool.swift`, product catalog
   tools in `MonetizationTools.swift` and `MonetizationWriteTools.swift`, purchase and order tools in
-  `PurchaseTools.swift` and `PurchaseWriteTools.swift`, the switches in `Capabilities.swift`)
+  `PurchaseTools.swift` and `PurchaseWriteTools.swift`, release artifact and device tooling tools in
+  `ArtifactTools.swift` and `ArtifactWriteTools.swift`, the switches in `Capabilities.swift`)
 - `Sources/GooglePlayKit/GooglePlayMonetizationAPI.swift` — the catalog API: not edit-scoped, so
   every write is live the moment Google accepts it
+- `Sources/GooglePlayKit/GooglePlayMediaDownload.swift` — the one path that writes to the local disk
+  and the one that follows redirects on its own terms (invariant 20)
 - `Sources/GooglePlayKit/GooglePlayReportingClient.swift` — the second API, and its freshness handling
 - `Tests/GooglePlayKitTests/GooglePlayReadAPITests.swift`
 
@@ -115,6 +118,15 @@ Extracted from [ShipItSwifty](https://github.com/ShipItSwifty/shipitswifty), whi
     when Google's error body repeats one. Purchase tool payloads leave out the buyer's address
     beyond country, profile and email fields, obfuscated account ids, survey free text, and
     developer payloads.
+20. **Downloads write only where the caller says, and never hand bytes to the model.**
+    `GooglePlayClient.downloadMedia` (generated and system APKs) writes to an absolute path the
+    caller names, in a directory that exists, refusing an existing file unless `overwrite` is set.
+    It streams to a temporary file beside the target with a byte limit, hashes as it goes, and
+    moves the file into place only when complete; tools return the path, size, and SHA-256. It
+    uses its own session delegate so a redirect is followed only to `https` hosts under
+    `googleapis.com` or `googleusercontent.com`, with `Authorization` removed when the host
+    changes; any other redirect is refused. `play_download_apk` writes to the local disk, so it is
+    `isReadOnly: false` and needs `GOOGLE_PLAY_ENABLE_WRITES`, even though Play does not change.
 
 ## MCP SDK and protocol
 
@@ -138,6 +150,8 @@ Extracted from [ShipItSwifty](https://github.com/ShipItSwifty/shipitswifty), whi
    `MonetizationTools.swift` or `PlayTools.monetizationWriteSpecs` in `MonetizationWriteTools.swift`,
    `PlayTools.purchaseReadSpecs` in `PurchaseTools.swift` or `PlayTools.purchaseWriteSpecs` in
    `PurchaseWriteTools.swift` (which also pass `requires: [.purchaseWrites]`),
+   `PlayTools.artifactReadSpecs` in `ArtifactTools.swift` or `PlayTools.artifactWriteSpecs` in
+   `ArtifactWriteTools.swift`,
    `PlayTools.vitalsSpecs` in `VitalsTools.swift`, or `PlayTools.rawSpecs` in `APIGetTool.swift`. `readSpecs` and `writeSpecs`
    concatenate the lists. The JSON Schema is derived from the
    `arguments` array, so there is no separate schema to update and no dispatch `switch` to extend.
@@ -198,6 +212,15 @@ Extracted from [ShipItSwifty](https://github.com/ShipItSwifty/shipitswifty), whi
   library only; the tools use the `subscriptionsv2` methods. `purchases.products.get` (v1) is only
   needed for `purchaseType` (promo-code and rewarded purchases). Voided purchases look back at
   most 30 days. `subscriptionsv2.defer` requires the subscription's current `etag`.
+- **Release artifacts.** Generated APKs, system APK variants, device tier configs, app recovery,
+  internal app sharing, and `tracks.releases.list` are not edit-scoped; deobfuscation and expansion
+  files, externally hosted APKs, and track creation are. `edits.tracks.patch` and
+  `edits.expansionfiles.patch` are library only (the tools use the equivalent retryable `PUT`).
+  The API creates only closed testing tracks, and only for the default, Wear OS, and Android
+  Automotive form factors. Device tier configs cannot be changed or deleted once created. App
+  recovery `deploy`, `cancel`, and `addTargeting` reach devices at once and need `confirm: true`.
+  The download URL (`…:download?alt=media` on the API host) follows Google's discovery document
+  and client libraries but is verified only against mocked HTTP.
 - **Replies are public and immediate.** `reviews.reply` is not edit-scoped and has no draft state;
   Play rejects replies over about 350 characters.
 

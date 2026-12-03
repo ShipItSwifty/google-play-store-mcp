@@ -14,10 +14,11 @@ exercised against a real Play Console account (see [Verification status](#verifi
 
 On connect, the server also sends the host a short set of **instructions**: start with
 `play_release_overview`, the 7-day review window, check vitals before advancing a rollout, which
-store presence tool answers what, which product catalog tool answers what, use `play_api_get` only
+store presence tool answers what, which product catalog tool answers what, which release artifact
+tool answers what, use `play_api_get` only
 when no typed tool fits, the Data safety limitation, the purchase read tools (and to look up only the orders or
 purchases the user names), and whether writes and purchase writes are enabled (including that
-catalog writes are not edit-scoped). Most hosts fold these into the agent's context, so the agent does not have to learn
+catalog writes are not edit-scoped, and which artifact writes reach users at once). Most hosts fold these into the agent's context, so the agent does not have to learn
 them by failing a call.
 
 Every tool returns a readable text summary **and** the same data as MCP `structuredContent`
@@ -53,6 +54,12 @@ values without parsing it.
 | `play_get_subscription_purchase` | read | mocked only | A subscription purchase by token: state, items, expiry, auto-renewal, price and plan changes, cancellation, pause, and the `etag` |
 | `play_list_voided_purchases` | read | mocked only | Refunded, canceled, and charged-back purchases in a window of at most 30 days, with source and reason; pages with `pageToken` |
 | `play_get_external_transaction` | read | mocked only | A transaction reported from an alternative billing system: state, amounts before and after refunds, tax region |
+| `play_list_track_releases` | read | mocked only | A track's releases with Google's lifecycle state (draft, in review, approved, published, rejected) and version codes, without opening an edit |
+| `play_get_expansion_files` | read | mocked only | An APK's main and patch expansion (`.obb`) files: uploaded size, a reference to another APK's file, or none (one edit) |
+| `play_list_generated_apks` | read | mocked only | The split, standalone, universal, asset pack, and recovery APKs Play generated from one bundle version, with their download ids; `kind` and `limit` narrow it |
+| `play_list_app_recoveries` | read | mocked only | App recovery actions for one version code: status, targeting, and recovered device counts |
+| `play_list_device_tier_configs` | read | mocked only | Device tier configs (device groups, tier levels, country sets), a page at a time, or one by `deviceTierConfigId` |
+| `play_list_system_apk_variants` | read | mocked only | System APK variants created for one bundle version (ABIs, density, locales, options), or one by `variantId` |
 | `play_api_get` | read | mocked only | Any single `GET` on either API, Google's JSON verbatim, for reads no typed tool covers |
 | `play_update_rollout` | write | encoding only | Change the staged-rollout fraction |
 | `play_halt_rollout` | write | encoding only | Halt an in-progress rollout, keeping its fraction |
@@ -75,6 +82,15 @@ values without parsing it.
 | `play_manage_purchase_options` | write | mocked only | Activate, deactivate, or delete a one-time product's purchase options |
 | `play_manage_one_time_product_offer` | write | mocked only | Create or update, activate, deactivate, cancel, or delete one-time product offers |
 | `play_manage_in_app_product` | write | mocked only | Insert, patch, replace, or delete a managed product through the older `inappproducts` API |
+| `play_create_track` | write | mocked only | Create a closed testing track (`wear:` and `automotive:` names get that form factor) |
+| `play_upload_deobfuscation_file` | write | mocked only | Attach a ProGuard/R8 `mapping.txt` or a native symbols `.zip` to an uploaded version |
+| `play_manage_expansion_file` | write | mocked only | Upload an APK's main or patch `.obb`, or point it at another APK's file |
+| `play_add_externally_hosted_apk` | write | mocked only | Register an APK hosted on your own server (enterprise), optionally releasing it to a track |
+| `play_upload_internal_sharing_artifact` | write | mocked only | Upload an `.apk` or `.aab` for internal app sharing and return the install link |
+| `play_manage_app_recovery` | write | mocked only | Create a draft app recovery action, or deploy, cancel, or widen one (`confirm`) |
+| `play_create_device_tier_config` | write | mocked only | Create a device tier config (configs cannot be edited or deleted afterwards) |
+| `play_create_system_apk_variant` | write | mocked only | Create a system APK variant of a bundle version for a device spec |
+| `play_download_apk` | write (local file) | mocked only | Download a generated or system APK to a local `.apk` path; returns path, size, and SHA-256, never the bytes |
 | `play_manage_order` | purchase write | mocked only | Refund an order (optionally revoking access), or answer a chargeback's refund review |
 | `play_manage_product_purchase` | purchase write | mocked only | Acknowledge or consume a one-time product purchase |
 | `play_manage_subscription_purchase` | purchase write | mocked only | Cancel, revoke (with refund), defer, or acknowledge a subscription purchase |
@@ -153,7 +169,7 @@ a *real* staged rollout is still unproven — it needs an app with a live rollou
 
 **mocked only** — `play_upload_and_release` end to end, `play_promote_release`,
 `play_resume_rollout`, `play_complete_rollout`, `play_reply_to_review`,
-`play_upload_data_safety_labels`, every store presence tool (listings, images, app details,
+`play_upload_data_safety_labels`, every release artifact and device tooling tool, every store presence tool (listings, images, app details,
 testers, country availability), every product catalog tool (subscriptions, base plans, offers,
 one-time products, purchase options, in-app products, price conversion), and every purchase,
 order, voided purchase, and external transaction tool are proven only against mocked HTTP; the catalog tools' request shapes follow Google's published discovery document. So are every vitals tool and
@@ -302,6 +318,75 @@ write.
 
 Purchases, orders, and refunds are not part of the catalog tools; see the next section.
 
+### Release artifacts and device tooling
+
+- **Edit-scoped writes.** `play_create_track`, `play_upload_deobfuscation_file`,
+  `play_manage_expansion_file`, and `play_add_externally_hosted_apk` each open one edit, commit it
+  once, and delete it if any request fails. They take the commit arguments
+  (`changesInReviewBehavior`, default `errorIfInReview`).
+- **Not edit-scoped.** Internal app sharing, app recovery, device tier configs, and system APK
+  variants take effect when Google accepts the call; there is no commit and no undo.
+  `play_manage_app_recovery` `deploy`, `cancel`, and `addTargeting` need `confirm: true`; the
+  refusal names the action and, for `addTargeting`, the targeting added. Device tier configs
+  cannot be changed or deleted once created.
+- **Local files, checked first.** Uploads are checked before an edit is opened: extension
+  (`.txt` or `.zip` deobfuscation files, `.obb` expansion files, `.apk` or `.aab` for internal
+  sharing), not empty, a ZIP signature where the format is a ZIP, and Google's `maxSize` from the
+  discovery document (deobfuscation 2,097,152,000 bytes; expansion 2,147,483,648; internal sharing
+  APK 1,073,741,824, bundle 10,737,418,240). The type of a deobfuscation file follows its
+  extension unless `deobfuscationFileType` is given. Uploads stream the file to Google's upload
+  host and are never retried.
+- **Downloads.** `play_download_apk` writes to an absolute `outputPath` ending in `.apk`, in a
+  directory that already exists. An existing file is refused unless `overwrite: true`. The body is
+  streamed to a temporary file beside the target, hashed as it arrives, and moved into place only
+  when complete, so a failed or oversized download (over 4 GiB) leaves nothing behind. The tool
+  returns the path, byte count, and SHA-256; the APK's bytes never reach the model. Because it
+  writes to the local disk it is not read-only, so it is advertised only with
+  `GOOGLE_PLAY_ENABLE_WRITES=1`. The request is the method's documented path on the API host with
+  `alt=media`, never retried. A redirect is followed only to an `https` host under
+  `googleapis.com` or `googleusercontent.com`; the `Authorization` header is dropped when the
+  host changes, and any other redirect is refused and reported.
+- **Track names.** `play_create_track` creates only closed testing tracks (the one type the API
+  accepts). A `wear:` or `automotive:` prefix selects that form factor; other form factor
+  prefixes are refused because `TrackConfig` cannot create them.
+- `play_add_externally_hosted_apk` takes Google's `ApksAddExternallyHostedRequest` as `body`
+  (`{"externallyHostedApk":{…}}`); `packageName` is filled in when missing and refused when it
+  differs, and `externallyHostedUrl` must be `https`. With `track` it also releases the version
+  code there (`status`, `userFraction`, and `releaseName` need `track`).
+- Track names, download ids, device tier config ids, and app recovery ids are percent-encoded as
+  one path segment; `.` and `..` are refused, and so is `:` in download, config, and recovery ids.
+
+#### Coverage of Google's methods
+
+| Google method | Tool |
+|---|---|
+| `edits.tracks.create` | `play_create_track` |
+| `edits.tracks.patch` | Library only (`patchTrack`). The rollout, promotion, and upload tools replace the track with the retryable `PUT` (`edits.tracks.update`), which has the same body. |
+| `edits.apks.upload` | `play_upload_and_release` with an `.apk` |
+| `edits.apks.addexternallyhosted` | `play_add_externally_hosted_apk` |
+| `edits.deobfuscationfiles.upload` | `play_upload_deobfuscation_file` |
+| `edits.expansionfiles.get` | `play_get_expansion_files` |
+| `edits.expansionfiles.update` | `play_manage_expansion_file` `reference` |
+| `edits.expansionfiles.patch` | Library only (`patchExpansionFile`). `ExpansionFile` has two fields and only `referencesVersion` is settable, so a patch and a replace are the same request; the tool uses the retryable `PUT`. |
+| `edits.expansionfiles.upload` | `play_manage_expansion_file` `upload` |
+| `internalappsharingartifacts.uploadapk` | `play_upload_internal_sharing_artifact` with an `.apk` |
+| `internalappsharingartifacts.uploadbundle` | `play_upload_internal_sharing_artifact` with an `.aab` |
+| `generatedapks.list` | `play_list_generated_apks` |
+| `generatedapks.download` | `play_download_apk` `source: generated` |
+| `applications.tracks.releases.list` | `play_list_track_releases` |
+| `apprecovery.list` | `play_list_app_recoveries` |
+| `apprecovery.create` | `play_manage_app_recovery` `create` |
+| `apprecovery.deploy` | `play_manage_app_recovery` `deploy` with `confirm` |
+| `apprecovery.cancel` | `play_manage_app_recovery` `cancel` with `confirm` |
+| `apprecovery.addTargeting` | `play_manage_app_recovery` `addTargeting` with `confirm` |
+| `applications.deviceTierConfigs.list` | `play_list_device_tier_configs` |
+| `applications.deviceTierConfigs.get` | `play_list_device_tier_configs` with `deviceTierConfigId` |
+| `applications.deviceTierConfigs.create` | `play_create_device_tier_config` |
+| `systemapks.variants.list` | `play_list_system_apk_variants` |
+| `systemapks.variants.get` | `play_list_system_apk_variants` with `variantId` |
+| `systemapks.variants.create` | `play_create_system_apk_variant` |
+| `systemapks.variants.download` | `play_download_apk` `source: systemApk` |
+
 ### Purchases and orders
 
 Orders, purchases, voided purchases, and external transactions are **not edit-scoped**, and
@@ -391,6 +476,9 @@ Play Developer Reporting API. An app or version with little usage may return no 
 - "Draft replies to this week's unreplied 1-star reviews on version 412, and post the ones I approve."
 - "Which languages have no feature graphic, and which short descriptions are over 80 characters?"
 - "Translate the en-US short description into de-DE and fr-FR and update both listings in one commit." (needs writes)
+- "Is the 4.2 production release still in review?"
+- "Upload build/outputs/mapping/release/mapping.txt as the deobfuscation file for version 412." (needs writes)
+- "Download the universal APK Play generated for version 412 to /tmp/app-412.apk." (needs writes)
 - "Which subscription base plans are still drafts, and which have no offers?"
 - "What would 4.99 USD be in every region? Show Japan and Brazil."
 - "Deactivate the winter offer on premium_monthly's monthly base plan." (needs writes; applies immediately)

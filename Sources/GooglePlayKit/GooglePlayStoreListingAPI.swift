@@ -622,7 +622,7 @@ extension GooglePlayClient {
 
     /// The size of a readable regular file, failing clearly when it is missing, a directory, or
     /// unreadable.
-    private static func checkedFileSize(at url: URL, what: String) throws -> Int {
+    static func checkedFileSize(at url: URL, what: String) throws -> Int {
         var isDirectory: ObjCBool = false
         guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory) else {
             throw GoogleAPIError.invalidConfiguration(reason: "Google Play: \(what) not found at '\(url.path)'")
@@ -647,7 +647,7 @@ extension GooglePlayClient {
         }
     }
 
-    private static func leadingBytes(of url: URL, count: Int) throws -> [UInt8] {
+    static func leadingBytes(of url: URL, count: Int) throws -> [UInt8] {
         do {
             let handle = try FileHandle(forReadingFrom: url)
             defer { try? handle.close() }

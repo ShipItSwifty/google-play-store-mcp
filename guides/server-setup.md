@@ -28,6 +28,15 @@ Console account. You do this once per developer account.
      catalog call returns `403`, check these first.
    - `play_set_track_testers`: **Manage testing tracks and edit tester lists**.
    - `play_upload_data_safety_labels`: **Manage policy declarations**.
+   - Release artifact and device tooling tools: Google does not map these methods to Play Console
+     permissions. Presumably the reads (`play_list_track_releases`, `play_list_generated_apks`,
+     `play_list_system_apk_variants`, `play_list_device_tier_configs`, `play_list_app_recoveries`,
+     `play_get_expansion_files`) need the read permission above, and `play_create_track`, the
+     deobfuscation, expansion file, and externally hosted APK uploads, internal app sharing, app
+     recovery, device tier configs, system APK variants, and `play_download_apk` need one of the
+     release permissions above (internal app sharing is also switched on per app in Play Console
+     under **Internal app sharing**). Not confirmed against a live account; if a call returns
+     `403`, check the release permissions first.
    - Purchases, orders, voided purchases, and external transactions (the `play_get_*` purchase
      reads and the purchase write tools): Google's getting-started guide says the Play Billing
      APIs need **View financial data, orders, and cancellation survey responses** and **Manage

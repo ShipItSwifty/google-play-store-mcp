@@ -1,9 +1,11 @@
 # Google Play Store by ShipItSwifty
 
-Inspect your Android app's Google Play releases, recent reviews, store listings, subscriptions
+Inspect your Android app's Google Play releases (including whether a release is in review, the
+APKs Play generated from a bundle, and app recovery actions), recent reviews, store listings, subscriptions
 and in-app products, and Android vitals (crash and ANR rates, error clusters with stack traces)
 from Claude, and optionally advance, halt, resume, or complete a staged rollout, promote a build
-between tracks, reply to reviews, update store listings, images, app details, and testers, or
+between tracks, upload deobfuscation files, share a build through internal app sharing, download
+a generated APK, manage app recovery, reply to reviews, update store listings, images, app details, and testers, or
 manage subscriptions, offers, and one-time products. This independent MIT-licensed plugin is maintained by
 ShipItSwifty and is not affiliated with or endorsed by Google.
 
@@ -64,7 +66,9 @@ The server reads the selected key file locally, signs a JWT, and exchanges it wi
 endpoint (normally `https://oauth2.googleapis.com/token`). It sends authenticated requests to
 `https://androidpublisher.googleapis.com` (the Play Developer API) and
 `https://playdeveloperreporting.googleapis.com` (the Play Developer Reporting API, for vitals) and
-returns results to your Claude session. Credentials
+returns results to your Claude session. An enabled APK download may be redirected by Google to a
+file host under `googleusercontent.com`; the server follows a redirect only to Google hosts and does
+not send the access token to a different host. Credentials
 contain the token endpoint, so use a trusted Google-issued key. The server keeps the authenticated
 client and access token in process memory; it does not create a database or persist review data.
 Claude's handling of conversation content follows your Claude account's settings and policies.
@@ -75,13 +79,20 @@ catalog results contain product ids, titles and descriptions, prices per region,
 settings. Order and purchase results contain order ids, purchase tokens, products, prices, purchase
 and refund states, and the buyer's country; the tools leave out email addresses, names, the rest of
 the buyer address, and account ids. Vitals results contain aggregate
-rates and error reports with stack traces and device models. The `play_api_get` tool can make any
+rates and error reports with stack traces and device models. Release artifact results contain
+version codes, release names and states, module and split names, download ids, signing certificate
+hashes, device tier and country set names, and app recovery targeting and device counts. The `play_api_get` tool can make any
 single read on either API; some of those reads return customer purchase data. Reads of release
 state create and delete temporary Play edits without committing them. Enabled write tools can upload a build
 from a local file, publish or promote a release, change, halt, resume, or complete a rollout,
 post a public reply to a review, submit a Data safety CSV, change or delete store listings and
 app details, upload listing images from local files or delete them, replace a track's tester
-Google Groups, or create, change, activate, deactivate, or delete subscriptions, base plans,
+Google Groups, create a closed testing track, upload a deobfuscation or expansion file from a local
+file, register an externally hosted APK, upload an APK or bundle for internal app sharing (anyone with
+the returned link can install it), create, deploy, cancel, or widen an app recovery action (which
+reaches users' devices; deploy, cancel, and widening need explicit confirmation), create device tier
+configs and system APK variants, download a generated or system APK to a local `.apk` path you name
+(the APK's contents are not returned to Claude), or create, change, activate, deactivate, or delete subscriptions, base plans,
 offers, one-time products, purchase options, and in-app products, and migrate subscribers to new
 prices. Product catalog changes are not edit-scoped: they take effect immediately, and deletes,
 price migrations, and offer cancellations need explicit confirmation. Refunds, subscription

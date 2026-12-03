@@ -174,6 +174,10 @@ struct GooglePlayMCP {
             play_manage_one_time_product_offer, play_manage_in_app_product) are not edit-scoped: each \
             takes effect immediately, with no commit and no undo. Read the item first, show the user the \
             change, and pass confirmDelete, confirmCancel, or confirmPriceMigration only after they agree.
+            play_upload_deobfuscation_file attaches a mapping or native symbols to an uploaded version. \
+            play_upload_internal_sharing_artifact returns a link anyone holding it can install from. \
+            play_manage_app_recovery deploy, cancel, and addTargeting reach users' devices at once: pass \
+            confirm only after the user agrees. play_download_apk writes an APK to a local path the user names.
             """
             : """
             Write tools are disabled (GOOGLE_PLAY_ENABLE_WRITES is unset), so every tool is read-only. \
@@ -189,7 +193,11 @@ struct GooglePlayMCP {
             Start with play_release_overview: it returns tracks, rollout fractions, bundles, and APKs in one \
             call (pass limit to see only the newest artifacts). Use play_get_track when only one track \
             matters. Each edit-scoped read opens and deletes a throwaway Play edit, so prefer one overview \
-            call over several list calls.
+            call over several list calls. play_list_track_releases says whether a track's releases are in \
+            review, approved, or published without opening an edit.
+            Release artifacts: play_list_generated_apks lists the APKs Play built from a bundle with their \
+            download ids; play_list_system_apk_variants, play_list_device_tier_configs, \
+            play_list_app_recoveries, and play_get_expansion_files cover the rest.
             play_list_reviews only covers roughly the last 7 days; say so when summarizing sentiment. Use its \
             minStars, maxStars, appVersionCode, and unrepliedOnly filters instead of fetching everything.
             Stability comes from the Play Developer Reporting API: before advancing, resuming, or completing \
@@ -218,8 +226,9 @@ struct GooglePlayMCP {
 
     static let usage = """
         google-play-store-mcp — MCP server for the Google Play Developer API
-        (tracks, staged rollouts, uploaded bundles and APKs, user reviews, store listings
-        and images, app details, track testers and countries, subscriptions, one-time
+        (tracks, staged rollouts, uploaded bundles and APKs, generated and system APKs,
+        deobfuscation and expansion files, internal app sharing, app recovery, device tier
+        configs, user reviews, store listings and images, app details, track testers and countries, subscriptions, one-time
         products, offers, regional pricing, orders, purchases, voided purchases, and
         external transactions) and the Play Developer Reporting API (Android vitals:
         crash and ANR rates, error clusters).

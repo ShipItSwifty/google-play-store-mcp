@@ -108,10 +108,11 @@ enum PlayTools {
         "packageName",
         "The app's package name, e.g. com.example.app. Optional when the server has GOOGLE_PLAY_PACKAGE_NAME set.")
 
-    /// Every read tool: releases and reviews, store presence, the product catalog, purchases and
-    /// orders, Android vitals, then the raw read passthrough.
+    /// Every read tool: releases and reviews, release artifacts and device tooling, store presence,
+    /// the product catalog, purchases and orders, Android vitals, then the raw read passthrough.
     static let readSpecs: [ToolSpec] =
-        releaseSpecs + storeReadSpecs + monetizationReadSpecs + purchaseReadSpecs + vitalsSpecs + rawSpecs
+        releaseSpecs + artifactReadSpecs + storeReadSpecs + monetizationReadSpecs + purchaseReadSpecs + vitalsSpecs
+        + rawSpecs
 
     /// Read tools over the Play Developer API: tracks, artifacts, reviews, and edit validation.
     static let releaseSpecs: [ToolSpec] = [
@@ -164,7 +165,8 @@ enum PlayTools {
                 staged-rollout fraction, release name, and release notes. Reads from one throwaway edit \
                 that is deleted afterwards. Use it when only one track matters, such as reading a rollout \
                 before and after changing it; for every track plus the uploaded artifacts, call \
-                play_release_overview once instead.
+                play_release_overview once instead. For whether a release is in review, approved, or \
+                published, play_list_track_releases answers without opening an edit.
                 """,
             arguments: [
                 packageArgument,
@@ -303,10 +305,11 @@ enum PlayTools {
     private static let trackArgument = ToolArgument.string(
         "track", "Track name: internal, alpha, beta, or production.", required: true)
 
-    /// Every write tool: releases, rollouts, replies, and Data safety, then store presence, then
-    /// the product catalog, then purchases and orders (which also need
-    /// ``Capability/purchaseWrites``).
-    static let writeSpecs: [ToolSpec] = releaseWriteSpecs + storeWriteSpecs + monetizationWriteSpecs + purchaseWriteSpecs
+    /// Every write tool: releases, rollouts, replies, and Data safety, then release artifacts and
+    /// device tooling, then store presence, then the product catalog, then purchases and orders
+    /// (which also need ``Capability/purchaseWrites``).
+    static let writeSpecs: [ToolSpec] =
+        releaseWriteSpecs + artifactWriteSpecs + storeWriteSpecs + monetizationWriteSpecs + purchaseWriteSpecs
 
     /// Write tools for releases, rollouts, review replies, and the Data safety declaration.
     static let releaseWriteSpecs: [ToolSpec] = [

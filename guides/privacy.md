@@ -26,7 +26,11 @@ no telemetry, analytics, or crash reporting. We cannot see your credentials, app
   contact details, tester Google Group addresses, and track country availability. Product catalog
   reads return subscriptions, base plans, offers, one-time products, and in-app products: their
   ids, titles and descriptions, regional prices, and offer settings. Price conversion sends the
-  price you give to Google and returns its regional equivalents.
+  price you give to Google and returns its regional equivalents. Release artifact reads return
+  release names and lifecycle states, version codes, the APKs Play generated from a bundle (module
+  and split names, download ids, signing certificate hashes), system APK variants, device tier
+  configs (device group and country set names), and app recovery actions (targeting and device
+  counts).
 - **Purchases and orders.** The purchase tools read orders (state, products, prices, tax,
   developer revenue, the buyer's country, refund history), one-time and subscription purchases
   by purchase token (states, products, expiry, renewal, cancellation reason category), voided
@@ -45,6 +49,19 @@ no telemetry, analytics, or crash reporting. We cannot see your credentials, app
   from a local file, publish a release, change or halt a rollout, reply to a review, submit a Data
   safety CSV (inline or read from a local file), change or delete store listings and app details,
   upload listing images from local files or delete them, or replace a track's tester Google Groups.
+  They can also create a closed testing track, upload a deobfuscation (mapping or native symbols)
+  or expansion file from a local file, register an APK hosted at a URL you give, upload an APK or
+  bundle for internal app sharing (Google returns a link anyone holding it can install from),
+  create device tier configs and system APK variants, and create, deploy, cancel, or widen app
+  recovery actions, which reach users' devices; deploy, cancel, and widening need an explicit
+  confirmation argument.
+- **Local files written.** With writes enabled, the APK download tool writes a generated or system
+  APK to an absolute `.apk` path you name, in a directory that already exists, and refuses to
+  replace an existing file unless told to. It writes nothing else; a temporary file beside the
+  target is removed if the download fails. The APK's contents are not returned to the Claude
+  session, only its path, size, and SHA-256. Google may redirect the download to a file host under
+  `googleusercontent.com`; the software follows a redirect only to Google hosts and does not send
+  the access token to a different host.
   Product catalog writes create, change, activate, deactivate, or delete subscriptions, base
   plans, offers, one-time products, purchase options, and in-app products, cancel one-time product
   offers, and migrate a base plan's subscribers to current prices. These take effect immediately
@@ -59,7 +76,8 @@ no telemetry, analytics, or crash reporting. We cannot see your credentials, app
   per-call confirmation argument.
 - **Optional federated sign-in.** If you configure GitHub Actions Workload Identity Federation,
   it also contacts GitHub's OIDC endpoint and Google's STS and IAM Credentials endpoints.
-- **Storage.** It creates no database and does not persist Play data or credentials. Standard
+- **Storage.** It creates no database and does not persist Play data or credentials, apart from an
+  APK you ask it to download. Standard
   error may contain operational logs; they do not include credentials, review text, or listing text.
 
 ## Third parties

@@ -7,8 +7,8 @@ default.
 | Product | Purpose |
 |---|---|
 | `GoogleAuthKit` | Service-account JWT and OAuth2 exchange, plus Workload Identity Federation for Google APIs. |
-| `GooglePlayKit` | Play Developer API client for tracks, rollouts, promotion, artifacts, reviews and replies, releases, store listings and images, app details, testers, country availability, Data safety, the product catalog (subscriptions, base plans, offers, one-time products, in-app products, regional price conversion), and orders, purchases, voided purchases, refunds, and external transactions, plus a Reporting API client for crash and ANR rates, error clusters and reports, and anomalies. |
-| `google-play-store-mcp` | MCP server exposing Play reads, store presence, the product catalog, orders and purchases, Android vitals, a raw read passthrough, and optional release, store listing, and product catalog writes, plus purchase writes behind a second switch. |
+| `GooglePlayKit` | Play Developer API client for tracks, rollouts, promotion, artifacts (generated and system APKs and their downloads, deobfuscation and expansion files, externally hosted APKs, internal app sharing), app recovery, device tier configs, reviews and replies, releases, store listings and images, app details, testers, country availability, Data safety, the product catalog (subscriptions, base plans, offers, one-time products, in-app products, regional price conversion), and orders, purchases, voided purchases, refunds, and external transactions, plus a Reporting API client for crash and ANR rates, error clusters and reports, and anomalies. |
+| `google-play-store-mcp` | MCP server exposing Play reads, release artifacts and device tooling, store presence, the product catalog, orders and purchases, Android vitals, a raw read passthrough, and optional release, artifact, app recovery, store listing, and product catalog writes and APK downloads, plus purchase writes behind a second switch. |
 
 ## Quick start
 
