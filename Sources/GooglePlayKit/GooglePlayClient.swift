@@ -6,11 +6,14 @@ import Logging
 import FoundationNetworking
 #endif
 
-/// JWT-authenticated HTTP client for the Google Play Developer API (v3).
+/// JWT-authenticated HTTP client for the Google Play Developer API (v3), and — through
+/// ``reporting`` — the Play Developer Reporting API (Android vitals).
 ///
 /// ## Authentication
 /// Authenticates using a Google Cloud service account JSON key via the OAuth2 service
-/// account JWT flow (RS256), scoped to `androidpublisher`.
+/// account JWT flow (RS256). Publishing requests carry a token scoped to `androidpublisher`;
+/// Reporting API requests carry a separate token scoped to `playdeveloperreporting`, fetched
+/// only when the first vitals request is made. Each token is cached independently.
 ///
 /// ## Usage
 /// ```swift
@@ -18,6 +21,9 @@ import FoundationNetworking
 ///
 /// // Reads (see `GooglePlayReadAPI`)
 /// let tracks = try await client.listTracks(packageName: "com.example.app")
+///
+/// // Android vitals (see `GooglePlayReportingClient`)
+/// let vitals = try await client.reporting.vitalsOverview(packageName: "com.example.app")
 ///
 /// // Writes
 /// let uploader = GooglePlayUploadService(client: client, packageName: "com.example.app")
@@ -31,10 +37,48 @@ public struct GooglePlayClient: Sendable {
     /// Base URL for media uploads.
     public static let uploadBaseURL = "https://androidpublisher.googleapis.com/upload/androidpublisher/v3"
 
+    /// Base URL for the Google Play Developer Reporting API (Android vitals).
+    public static let reportingBaseURL = "https://playdeveloperreporting.googleapis.com/v1beta1"
+
+    /// The Google APIs this client talks to. Each has its own host, version prefix, and OAuth2
+    /// scope.
+    public enum API: String, Sendable, CaseIterable {
+        /// The Google Play Developer API (`androidpublisher`, v3): releases, tracks, reviews.
+        case publisher
+        /// The Google Play Developer Reporting API (`playdeveloperreporting`, v1beta1): vitals.
+        case reporting
+
+        /// The base URL every request path is appended to, ending in the version prefix.
+        public var baseURL: String {
+            switch self {
+            case .publisher: GooglePlayClient.baseURL
+            case .reporting: GooglePlayClient.reportingBaseURL
+            }
+        }
+
+        /// The fixed host requests to this API are sent to.
+        public var host: String {
+            switch self {
+            case .publisher: "androidpublisher.googleapis.com"
+            case .reporting: "playdeveloperreporting.googleapis.com"
+            }
+        }
+
+        /// The path prefix every resource of this API lives under.
+        public var versionPrefix: String {
+            switch self {
+            case .publisher: "/androidpublisher/v3"
+            case .reporting: "/v1beta1"
+            }
+        }
+    }
+
     let session: URLSession
     /// Resolves the bearer token for each request. Backed by the JWT generator in production,
     /// or by a canned closure in tests.
     let tokenProvider: @Sendable () async throws -> String
+    /// Resolves the bearer token for Reporting API requests, which need their own scope.
+    let reportingTokenProvider: @Sendable () async throws -> String
     /// How transient failures of idempotent requests are retried.
     let retryPolicy: GooglePlayRetryPolicy
     private let logger = Logger(label: "GooglePlayKit.Client")
@@ -42,6 +86,9 @@ public struct GooglePlayClient: Sendable {
     // MARK: - Init
 
     /// Creates a client from parsed service account credentials.
+    ///
+    /// Two token generators are created: one for the `androidpublisher` scope and one for the
+    /// `playdeveloperreporting` scope. Neither signs or fetches anything until its first request.
     public init(
         credentials: GoogleServiceAccountCredentials,
         session: URLSession = .shared,
@@ -52,8 +99,14 @@ public struct GooglePlayClient: Sendable {
             scope: .androidPublisher,
             session: session
         )
+        let reportingGenerator = GoogleServiceAccountJWTGenerator(
+            credentials: credentials,
+            scope: .playDeveloperReporting,
+            session: session
+        )
         self.session = session
         self.tokenProvider = { try await generator.cachedOrNewToken() }
+        self.reportingTokenProvider = { try await reportingGenerator.cachedOrNewToken() }
         self.retryPolicy = retryPolicy
     }
 
@@ -89,6 +142,11 @@ public struct GooglePlayClient: Sendable {
     /// entirely, so a mocked `URLSession` only has to answer the API calls under test. It is
     /// `public` precisely so downstream packages can test against Play without reaching for
     /// `@testable`.
+    ///
+    /// The same `tokenProvider` also authorizes Reporting API requests made through
+    /// ``reporting``, so a real token must then carry the `playdeveloperreporting` scope as
+    /// well. Use ``init(tokenProvider:reportingTokenProvider:session:retryPolicy:)`` to supply a
+    /// separately scoped token for vitals.
     public init(
         tokenProvider: @escaping @Sendable () async throws -> String,
         session: URLSession,
@@ -96,6 +154,27 @@ public struct GooglePlayClient: Sendable {
     ) {
         self.session = session
         self.tokenProvider = tokenProvider
+        self.reportingTokenProvider = tokenProvider
+        self.retryPolicy = retryPolicy
+    }
+
+    /// Creates a client with one token provider per API.
+    ///
+    /// - Parameters:
+    ///   - tokenProvider: Tokens for the Play Developer API (`androidpublisher` scope).
+    ///   - reportingTokenProvider: Tokens for the Play Developer Reporting API
+    ///     (`playdeveloperreporting` scope), used only by ``reporting``.
+    ///   - session: The session every request is sent through.
+    ///   - retryPolicy: How transient failures of idempotent requests are retried.
+    public init(
+        tokenProvider: @escaping @Sendable () async throws -> String,
+        reportingTokenProvider: @escaping @Sendable () async throws -> String,
+        session: URLSession,
+        retryPolicy: GooglePlayRetryPolicy = .default
+    ) {
+        self.session = session
+        self.tokenProvider = tokenProvider
+        self.reportingTokenProvider = reportingTokenProvider
         self.retryPolicy = retryPolicy
     }
 
@@ -127,6 +206,28 @@ public struct GooglePlayClient: Sendable {
     /// Performs a PATCH request with an encodable body and decodes the response. Never retried.
     public func patch<B: Encodable, T: Decodable>(_ path: String, body: B) async throws -> T {
         try await perform(try request("PATCH", path, body: body))
+    }
+
+    /// Performs a GET request against `api` and returns the raw response body, undecoded.
+    /// Retried on a transient failure.
+    ///
+    /// `path` is appended to the API's ``API/baseURL`` (which already ends in the version
+    /// prefix) and may carry a query string. Use it for a read this package has no typed
+    /// method for.
+    public func getRaw(_ path: String, api: API = .publisher) async throws -> Data {
+        try await send(try request("GET", path, api: api), api: api)
+    }
+
+    /// Performs a GET request against `api` and decodes the response. Retried on a transient
+    /// failure.
+    func get<T: Decodable>(_ path: String, api: API) async throws -> T {
+        try await perform(try request("GET", path, api: api), api: api)
+    }
+
+    /// Performs a POST request against `api` and decodes the response. Never retried, even when
+    /// the POST is a read such as a Reporting API `:query`.
+    func post<B: Encodable, T: Decodable>(_ path: String, body: B, api: API) async throws -> T {
+        try await perform(try request("POST", path, body: body, api: api), api: api)
     }
 
     /// Performs a POST request with an encodable body, discarding the (empty) response body.
@@ -199,8 +300,9 @@ public struct GooglePlayClient: Sendable {
         return data
     }
 
-    private func bearerToken() async throws -> String {
-        do { return try await tokenProvider() } catch let error as GoogleAPIError { throw error } catch {
+    private func bearerToken(for api: API = .publisher) async throws -> String {
+        let provider = api == .reporting ? reportingTokenProvider : tokenProvider
+        do { return try await provider() } catch let error as GoogleAPIError { throw error } catch {
             throw GoogleAPIError.apiError(statusCode: 0, body: "Token provider failed: \(error.localizedDescription)")
         }
     }
@@ -224,8 +326,8 @@ public struct GooglePlayClient: Sendable {
         }
     }
 
-    private func request(_ method: String, _ path: String) throws -> URLRequest {
-        guard let url = URL(string: "\(Self.baseURL)\(path)") else {
+    private func request(_ method: String, _ path: String, api: API = .publisher) throws -> URLRequest {
+        guard let url = URL(string: "\(api.baseURL)\(path)") else {
             throw GoogleAPIError.invalidConfiguration(reason: "Google Play: invalid URL for path '\(path)'")
         }
         var request = URLRequest(url: url)
@@ -233,15 +335,17 @@ public struct GooglePlayClient: Sendable {
         return request
     }
 
-    private func request<B: Encodable>(_ method: String, _ path: String, body: B) throws -> URLRequest {
-        var request = try request(method, path)
+    private func request<B: Encodable>(
+        _ method: String, _ path: String, body: B, api: API = .publisher
+    ) throws -> URLRequest {
+        var request = try request(method, path, api: api)
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try encode(body)
         return request
     }
 
-    private func perform<T: Decodable>(_ request: URLRequest) async throws -> T {
-        let data = try await send(request)
+    private func perform<T: Decodable>(_ request: URLRequest, api: API = .publisher) async throws -> T {
+        let data = try await send(request, api: api)
         do {
             return try JSONDecoder().decode(T.self, from: data)
         } catch {
@@ -253,16 +357,21 @@ public struct GooglePlayClient: Sendable {
     ///
     /// Idempotent methods (`GET`, `PUT`, `DELETE`) are retried under ``retryPolicy`` when Play
     /// answers with a transient status or the connection fails. Everything else is sent once.
-    private func send(_ request: URLRequest, notFoundOnRetryIsSuccess: Bool = false) async throws -> Data {
+    private func send(
+        _ request: URLRequest,
+        api: API = .publisher,
+        notFoundOnRetryIsSuccess: Bool = false
+    ) async throws -> Data {
         let method = request.httpMethod ?? "GET"
-        let path = request.url?.path ?? ""
+        let path = Self.loggablePath(request.url?.path ?? "")
         let attempts = GooglePlayRetryPolicy.idempotentMethods.contains(method) ? max(1, retryPolicy.maxAttempts) : 1
 
         var attempt = 1
         while true {
             var authorized = request
-            authorized.setValue("Bearer \(try await bearerToken())", forHTTPHeaderField: "Authorization")
+            authorized.setValue("Bearer \(try await bearerToken(for: api))", forHTTPHeaderField: "Authorization")
 
+            logger.debug("\(method) \(api.rawValue) \(path) (attempt \(attempt))")
             let outcome: Result<(Data, URLResponse), GoogleAPIError>
             do {
                 outcome = .success(try await responseData(for: authorized))
@@ -275,6 +384,7 @@ public struct GooglePlayClient: Sendable {
             switch outcome {
             case .success(let (data, response)):
                 let http = response as? HTTPURLResponse
+                logger.debug("\(method) \(api.rawValue) \(path) answered \(http?.statusCode ?? 0), \(data.count) bytes")
                 if let http, attempt > 1, notFoundOnRetryIsSuccess, http.statusCode == 404 {
                     logger.info("\(method) \(path) returned 404 on retry; an earlier attempt already succeeded")
                     return data
@@ -291,7 +401,8 @@ public struct GooglePlayClient: Sendable {
             }
 
             guard attempt < attempts, GooglePlayRetryPolicy.isTransient(failure), !Task.isCancelled else {
-                throw failure
+                logger.error("\(method) \(api.rawValue) \(path) failed with status \(Self.statusCode(of: failure))")
+                throw api == .reporting ? Self.withReportingGuidance(failure) : failure
             }
             let delay = retryPolicy.delay(afterAttempt: attempt, retryAfter: retryAfter)
             logger.info("\(method) \(path) failed transiently (attempt \(attempt) of \(attempts)); retrying in \(delay)")
@@ -303,6 +414,68 @@ public struct GooglePlayClient: Sendable {
 
     private static func asAPIError(_ error: any Error) -> GoogleAPIError {
         error as? GoogleAPIError ?? .apiError(statusCode: 0, body: error.localizedDescription)
+    }
+
+    private static func statusCode(of error: GoogleAPIError) -> Int {
+        if case .apiError(let status, _) = error { return status }
+        return 0
+    }
+
+    /// A request path safe to log: the segment after `tokens/` is a purchase token, so it is
+    /// replaced rather than written to the log.
+    static func loggablePath(_ path: String) -> String {
+        var segments = path.split(separator: "/", omittingEmptySubsequences: false).map(String.init)
+        for index in segments.indices.dropLast() where segments[index] == "tokens" {
+            segments[index + 1] = "…"
+        }
+        return segments.joined(separator: "/")
+    }
+
+    /// Adds what an agent or operator can do about a Reporting API refusal to Google's message.
+    ///
+    /// A `403` from the Reporting API almost always means setup rather than a bug: the API is not
+    /// enabled for the service account's Cloud project, the account lacks Play Console access to
+    /// the app's quality data, or the token was minted without the reporting scope.
+    static func withReportingGuidance(_ error: GoogleAPIError) -> GoogleAPIError {
+        guard case .apiError(let status, let body) = error else { return error }
+        let guidance: String
+        switch status {
+        case 401, 403:
+            guidance = """
+                The Play Developer Reporting API refused the request. Check that the Google Play \
+                Developer Reporting API (playdeveloperreporting.googleapis.com) is enabled in the \
+                service account's Google Cloud project, and that the service account is invited in \
+                Play Console (Users and permissions) with the "View app information (read-only)" \
+                permission for this app. Tokens must carry the \
+                https://www.googleapis.com/auth/playdeveloperreporting scope. New grants can take \
+                hours to apply.
+                """
+        case 404:
+            guidance = """
+                The Play Developer Reporting API found no such resource. Check the package name; an \
+                app the service account cannot see, or one with no vitals data yet, can also answer 404.
+                """
+        default:
+            return error
+        }
+        return .apiError(statusCode: status, body: "\(googleMessage(from: body)) — \(guidance)")
+    }
+
+    /// Google's `error.message` (and `error.status`) from its JSON error envelope, or the raw
+    /// body when it is not one.
+    static func googleMessage(from body: String) -> String {
+        guard let data = body.data(using: .utf8),
+            let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+            let error = root["error"] as? [String: Any],
+            let message = error["message"] as? String
+        else {
+            let trimmed = body.trimmingCharacters(in: .whitespacesAndNewlines)
+            return trimmed.isEmpty ? "(empty response)" : trimmed
+        }
+        if let status = error["status"] as? String {
+            return "\(message) (\(status))"
+        }
+        return message
     }
 
     private static func validate(response: URLResponse, data: Data, path: String) throws {

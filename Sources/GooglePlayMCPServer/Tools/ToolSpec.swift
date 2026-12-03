@@ -121,14 +121,35 @@ struct ToolArguments: Sendable {
     /// An explicit argument always wins, so an agent can still reach a second app in a session
     /// configured for the first.
     func packageName() throws -> String {
-        if let explicit = string("packageName") { return explicit }
-        if let defaultPackageName { return defaultPackageName }
+        if let explicit = string("packageName") { return try Self.validatedPackageName(explicit) }
+        if let defaultPackageName { return try Self.validatedPackageName(defaultPackageName) }
         throw GoogleAPIError.invalidConfiguration(
             reason: """
                 Missing required argument 'packageName'. Pass it, or set GOOGLE_PLAY_PACKAGE_NAME in the \
                 server's environment to default it.
                 """
         )
+    }
+
+    /// Whether `value` holds only what an Android application ID can: ASCII letters, digits,
+    /// underscores, and dots.
+    static func isValidPackageName(_ value: String) -> Bool {
+        !value.isEmpty
+            && value.unicodeScalars.allSatisfy { scalar in
+                scalar.isASCII && (scalar.properties.isAlphabetic || ("0"..."9").contains(scalar) || scalar == "_" || scalar == ".")
+            }
+    }
+
+    /// `value`, or a failure when it is not a package name.
+    ///
+    /// Package names are interpolated into request paths, so one carrying `/`, `?`, or `..` would
+    /// address a different resource than the tool names.
+    static func validatedPackageName(_ value: String) throws -> String {
+        guard isValidPackageName(value) else {
+            throw GoogleAPIError.invalidConfiguration(
+                reason: "'\(value)' is not a valid Android package name. Expected something like com.example.app.")
+        }
+        return value
     }
 
     /// A required string argument.
@@ -187,6 +208,29 @@ struct ToolArguments: Sendable {
             throw GoogleAPIError.invalidConfiguration(reason: "Argument '\(key)' must be a whole number, got \(value).")
         }
         return integer
+    }
+
+    /// An optional whole-number argument that must fall in `range`, or `defaultValue` when absent.
+    ///
+    /// Unlike ``int(_:default:max:)``, an out-of-range value fails the call instead of being
+    /// clamped, so the agent learns the bound rather than silently getting a different window.
+    func boundedInt(_ key: String, default defaultValue: Int, in range: ClosedRange<Int>) throws -> Int {
+        guard let value = try optionalInt(key) else { return defaultValue }
+        guard range.contains(value) else {
+            throw GoogleAPIError.invalidConfiguration(
+                reason: "Argument '\(key)' must be between \(range.lowerBound) and \(range.upperBound), got \(value).")
+        }
+        return value
+    }
+
+    /// An optional string argument restricted to `allowed`, the same list the schema advertises.
+    func choice(_ key: String, from allowed: [String]) throws -> String? {
+        guard let value = string(key) else { return nil }
+        guard allowed.contains(value) else {
+            throw GoogleAPIError.invalidConfiguration(
+                reason: "Invalid \(key) '\(value)'. Expected one of: \(allowed.joined(separator: ", ")).")
+        }
+        return value
     }
 
     /// An optional boolean argument. Hosts that stringify values may send `"true"` / `"false"`.

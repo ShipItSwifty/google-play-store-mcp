@@ -26,7 +26,8 @@ public actor GoogleServiceAccountJWTGenerator: Sendable {
     /// An OAuth2 scope requested when exchanging the signed JWT for an access token.
     ///
     /// Google issues scope-limited tokens, so each API family needs the scope it accepts:
-    /// the Play Developer API only honours ``androidPublisher``, while the Firebase App
+    /// the Play Developer API only honours ``androidPublisher``, the Play Developer Reporting API
+    /// (Android vitals) only honours ``playDeveloperReporting``, and the Firebase App
     /// Distribution API only honours ``cloudPlatform``.
     public struct Scope: RawRepresentable, Hashable, Sendable {
         /// The fully-qualified scope URL sent in the JWT payload.
@@ -39,6 +40,11 @@ public actor GoogleServiceAccountJWTGenerator: Sendable {
 
         /// Scope for the Google Play Developer API (`androidpublisher`).
         public static let androidPublisher = Scope(rawValue: "https://www.googleapis.com/auth/androidpublisher")
+
+        /// Scope for the Google Play Developer Reporting API (`playdeveloperreporting`): Android
+        /// vitals metrics, error issues and reports, and anomalies.
+        public static let playDeveloperReporting = Scope(
+            rawValue: "https://www.googleapis.com/auth/playdeveloperreporting")
 
         /// Scope for the Firebase App Distribution API (`cloud-platform`).
         public static let cloudPlatform = Scope(rawValue: "https://www.googleapis.com/auth/cloud-platform")

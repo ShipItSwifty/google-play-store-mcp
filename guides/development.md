@@ -39,6 +39,8 @@ GOOGLE_PLAY_SERVICE_ACCOUNT_JSON_PATH=./service-account.json \
 It skips when those are unset. Adding `GOOGLE_PLAY_LIVE_WRITE_TESTS=1` additionally exercises the
 write encoding — a track `PUT` and Play's pre-commit validation, inside an edit that is deleted
 rather than committed, so the app does not change. No test uploads an artifact or commits an edit.
+The vitals test reads crash and ANR rates, error issues, and anomalies, so the key's Cloud project
+also needs the Play Developer Reporting API enabled.
 
 ## Coverage
 

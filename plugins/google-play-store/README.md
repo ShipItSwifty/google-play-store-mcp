@@ -9,9 +9,9 @@ ShipItSwifty and is not affiliated with or endorsed by Google.
 
 | Skill | Workflow |
 |---|---|
-| `play-release-check` | Report tracks, rollout percentages, uploaded artifacts, and recent reviews. |
+| `play-release-check` | Report tracks, rollout percentages, uploaded artifacts, stability, and recent reviews. |
 | `play-review-triage` | Group the last week's reviews by theme, app version, and device, and draft replies for approval. |
-| `play-rollout` | Read state, check reviews, confirm the requested change (advance, halt, resume, complete), act, and verify. |
+| `play-rollout` | Read state, check vitals and reviews, confirm the requested change (advance, halt, resume, complete), act, and verify. |
 
 The plugin starts a local `google-play-store-mcp` server over stdio. Its launcher runs the
 executable already installed on your `PATH`; it does not download, install, or build software.
@@ -39,7 +39,8 @@ Install the plugin from Claude Code:
 
 When enabling the plugin, select a Google service account JSON key with Play Console access.
 The [service account setup instructions](https://github.com/ShipItSwifty/google-play-store-mcp/blob/main/guides/server-setup.md#service-account-setup)
-explain the API and app permissions. You can also set a default Android package. Release writes
+explain the API and app permissions. The vitals tools also need the Google Play Developer
+Reporting API enabled in the key's Cloud project. You can also set a default Android package. Release writes
 are off by default; enable them explicitly in the plugin configuration when you need them.
 The plugin supplies its configured credentials and write setting to the server rather than
 using credentials inherited from your shell. Standalone server registration still supports
@@ -59,7 +60,9 @@ Claude Code. A hosted connector would be needed for Play access in chat.
 
 The server reads the selected key file locally, signs a JWT, and exchanges it with Google's token
 endpoint (normally `https://oauth2.googleapis.com/token`). It sends authenticated requests to
-`https://androidpublisher.googleapis.com` and returns results to your Claude session. Credentials
+`https://androidpublisher.googleapis.com` (the Play Developer API) and
+`https://playdeveloperreporting.googleapis.com` (the Play Developer Reporting API, for vitals) and
+returns results to your Claude session. Credentials
 contain the token endpoint, so use a trusted Google-issued key. The server keeps the authenticated
 client and access token in process memory; it does not create a database or persist review data.
 Claude's handling of conversation content follows your Claude account's settings and policies.

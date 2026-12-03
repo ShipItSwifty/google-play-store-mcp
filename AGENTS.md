@@ -8,8 +8,9 @@ Three products in one package:
 
 - **`GoogleAuthKit`** — Google service-account credentials, RS256 JWT → OAuth2 exchange, and
   GitHub Actions Workload Identity Federation. Scope-agnostic; also backs Firebase callers.
-- **`GooglePlayKit`** — Google Play Developer API v3 client, DTOs, and the release workflow.
-  Depends on `GoogleAuthKit`.
+- **`GooglePlayKit`** — Google Play Developer API v3 client, DTOs, and the release workflow, plus
+  `GooglePlayReportingClient` (reached as `client.reporting`) for the Play Developer Reporting API
+  (Android vitals). Depends on `GoogleAuthKit`.
 - **`google-play-store-mcp`** — MCP server over stdio, read-only unless `GOOGLE_PLAY_ENABLE_WRITES=1`.
 
 The repo also ships a Claude Code plugin (`.claude-plugin/marketplace.json` →
@@ -24,6 +25,8 @@ Extracted from [ShipItSwifty](https://github.com/ShipItSwifty/shipitswifty), whi
 - `Package.swift`
 - `Sources/GooglePlayKit/GooglePlayReadAPI.swift` — the edit lifecycle, and the most subtle code here
 - `Sources/GooglePlayMCPServer/Tools/PlayTools.swift` — the tool catalog and the write gate
+  (vitals tools in `VitalsTools.swift`, the raw passthrough in `APIGetTool.swift`)
+- `Sources/GooglePlayKit/GooglePlayReportingClient.swift` — the second API, and its freshness handling
 - `Tests/GooglePlayKitTests/GooglePlayReadAPITests.swift`
 
 ## Hard invariants
@@ -61,6 +64,21 @@ Extracted from [ShipItSwifty](https://github.com/ShipItSwifty/shipitswifty), whi
     `ToolArguments.double`, `optionalInt`, and `bool`, which throw on a malformed value. Reading a
     malformed `userFraction` as absent once meant a staged release could ship to every user.
 
+12. **Two APIs, two scopes, one client.** The Play Developer API (`androidpublisher.googleapis.com`,
+    scope `androidpublisher`) and the Play Developer Reporting API
+    (`playdeveloperreporting.googleapis.com`, scope `playdeveloperreporting`) share one
+    `GooglePlayClient`: its session, retry policy, and error mapping. Each API has its own token
+    provider, so the publishing token's scope never changes. Reach the Reporting API through
+    `client.reporting`; never construct a second client for it.
+13. **`play_api_get` stays a read.** It sends only `GET`, only to the two fixed hosts, only under
+    each API's version prefix, and runs `{editId}` paths inside `withReadOnlyEdit`. It returns
+    text with no `structuredContent`, because a host that prefers structured output would
+    otherwise hide Google's body.
+
+14. **A package name is validated before it reaches a path.** `ToolArguments.packageName()` accepts
+    only ASCII letters, digits, underscores, and dots, for an explicit argument and for the
+    configured default alike. Package names are interpolated into request paths, so one carrying
+    `/`, `?`, or `..` would address a different resource than the tool names.
 
 ## MCP SDK and protocol
 
@@ -89,8 +107,10 @@ Extracted from [ShipItSwifty](https://github.com/ShipItSwifty/shipitswifty), whi
 3. Return `try .rendered(text, structured: ToolOutput.X(...))`: readable text plus a `Codable`
    payload (declared in `Tools/ToolOutput.swift`) for `structuredContent`. MCP requires it to be
    an object, so wrap lists.
-4. Back it with a method on `GooglePlayClient` (in `GooglePlayReadAPI.swift`) rather than
-   assembling requests in the tool handler.
+4. Back it with a method on `GooglePlayClient` (in `GooglePlayReadAPI.swift`) or
+   `GooglePlayReportingClient` rather than assembling requests in the tool handler.
+   The host-facing `title` is derived from the name (`play_list_apks` → "List APKs"); pass
+   `title:` when that reads badly.
 5. Add tests in `Tests/GooglePlayMCPServerTests/PlayToolsTests.swift`. The catalog tests
    (uniqueness, gating, required arguments) cover new tools automatically.
 6. Update the tool table in `guides/tools.md`.
@@ -106,8 +126,13 @@ Extracted from [ShipItSwifty](https://github.com/ShipItSwifty/shipitswifty), whi
   safety declaration must happen in the Play Console UI.
 - **Reviews are ~7 days.** `reviews.list` will not return older reviews, however you page it.
 - **Most reads need an edit.** See invariant 1.
-- **No crash or ANR data.** That lives in the Play Developer Reporting API, a separate API and
-  scope this package does not call.
+- **Crash and ANR data come from a second API.** The Play Developer Reporting API (v1beta1) needs
+  its own enablement in the Cloud project and the `playdeveloperreporting` scope; a `403` from it
+  carries setup guidance. Daily vitals are only available in `America/Los_Angeles` days and lag by
+  a day or two, so timeline reads first fetch the metric set's `freshnessInfo` and end there.
+  `slowStartRate` and `errorCount` reject queries without `startType` / `reportType`, which the
+  client always adds. Metric queries are `POST …:query`: reads, but never retried (invariant 9).
+  Error issue and report searches default to the last 24 hours unless given an interval.
 - **Replies are public and immediate.** `reviews.reply` is not edit-scoped and has no draft state;
   Play rejects replies over about 350 characters.
 
@@ -140,7 +165,8 @@ GOOGLE_PLAY_SERVICE_ACCOUNT_JSON_PATH=./service-account.json \
 ```
 
 Without both variables the suite skips with a message naming what is missing, so CI stays green
-without credentials. Run it before tagging.
+without credentials. Run it before tagging. Its vitals test also needs the Play Developer Reporting
+API enabled for the key's Cloud project.
 
 Adding `GOOGLE_PLAY_LIVE_WRITE_TESTS=1` enables two more tests that exercise the write encoding
 against Play — a track PUT and Play's own pre-commit validation — inside an edit that is then

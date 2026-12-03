@@ -28,6 +28,12 @@ values without parsing it.
 | `play_list_apks` | read | yes | Which APKs have been uploaded (`limit` for the newest N) |
 | `play_list_reviews` | read | yes (filters and new fields mocked only) | Recent reviews with rating, date, device, OS, app version, and review id; filter by `minStars`, `maxStars`, `appVersionCode`, `unrepliedOnly` |
 | `play_validate_edit` | read | yes | Would the app's current state pass Play's pre-commit checks |
+| `play_vitals_overview` | read | mocked only | Crash and ANR rates (plus user-perceived variants and daily users) over the last N days with data, optionally for one `versionCode` |
+| `play_query_vitals_metric` | read | mocked only | One vitals metric set (crash, ANR, slow start, slow rendering, wakeups, wakelocks, low-memory kills, bitmap and anon RSS memory, error counts), optionally broken down by a `dimension` |
+| `play_list_error_issues` | read | mocked only | Crash and ANR clusters, filtered by `errorType` and `versionCode`, by report count or affected users |
+| `play_list_error_reports` | read | mocked only | Individual reports with stack traces for one issue; each trace cut at 6,000 characters |
+| `play_list_vitals_anomalies` | read | mocked only | Regressions Google's anomaly detection flagged, optionally within the last N days |
+| `play_api_get` | read | mocked only | Any single `GET` on either API, Google's JSON verbatim, for reads no typed tool covers |
 | `play_update_rollout` | write | encoding only | Change the staged-rollout fraction |
 | `play_halt_rollout` | write | encoding only | Halt an in-progress rollout, keeping its fraction |
 | `play_resume_rollout` | write | mocked only | Resume a halted rollout at its fraction, or a new one |
@@ -92,13 +98,15 @@ Google also only returns reviews from roughly the last week. `play_list_reviews`
 tokens for you, up to 500 reviews per call. With a filter it keeps paging past non-matching reviews,
 scanning at most 2,000.
 
-The Play Developer API has no crash or ANR data; that lives in Android vitals and the separate Play
-Developer Reporting API, which this server does not call yet.
+Crash and ANR data are not in the Play Developer API; the vitals tools read them from the separate
+Play Developer Reporting API. An app or version with little usage may return no vitals rows at all.
 
 ## Example prompts
 
 - "What's live on every track for com.example.app?"
 - "Is the 4.2.0 rollout healthy enough to go from 10% to 25%?" (read-only unless writes are enabled)
+- "Compare crash and ANR rates for version 412 with 411 over the last week, and show the top crash's stack trace."
+- "Which device models have the worst ANR rate this month?"
 - "Summarize this week's 1- and 2-star reviews by theme and app version."
 - "Which version codes are uploaded but not assigned to any track?"
 - "Halt the production rollout." (needs `GOOGLE_PLAY_ENABLE_WRITES=1`; the agent should confirm first)

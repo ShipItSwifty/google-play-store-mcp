@@ -6,12 +6,17 @@ The server authenticates as a Google Cloud service account that has been invited
 Console account. You do this once per developer account.
 
 1. **Google Cloud:** in any project, enable the **Google Play Android Developer API**
-   (`androidpublisher.googleapis.com`).
+   (`androidpublisher.googleapis.com`). For the vitals tools (`play_vitals_overview`,
+   `play_query_vitals_metric`, `play_list_error_issues`, `play_list_error_reports`,
+   `play_list_vitals_anomalies`, and `play_api_get` with `api: reporting`), also enable the
+   **Google Play Developer Reporting API** (`playdeveloperreporting.googleapis.com`) in the same
+   project.
 2. **Google Cloud:** create a service account in that project (it needs no IAM roles), then under
    **Keys → Add key → JSON** download its key file. Treat that file as a secret.
 3. **Play Console:** open **Users and permissions → Invite new users**, enter the service account's
    email (`…@….iam.gserviceaccount.com`), and grant it access to the apps you want.
-   - Read tools: **View app information and download bulk reports**.
+   - Read tools: **View app information and download bulk reports**. The Reporting API's
+     reference calls this *View app information (read-only)*; vitals need it for each app.
    - Reviews: **Reply to reviews**. The reviews API is gated on it, even for reading, and
      `play_reply_to_review` needs it to post.
    - Rollout and release tools: **Release to production, exclude devices, and use Play App
@@ -24,9 +29,15 @@ right after inviting the account is usually that delay, not a misconfiguration.
 The Play API only manages apps that already exist in the Play Console with at least one uploaded
 build. It cannot create a new app.
 
+The server requests two OAuth2 scopes from the same key: `androidpublisher` for the Play
+Developer API and `playdeveloperreporting` for vitals. The second token is only fetched when a
+vitals tool is first called.
+
 > The MCP server reads a JSON key. Library consumers in GitHub Actions can go keyless instead:
 > create `WorkloadIdentityFederationClient` with `scope: .androidPublisher` and pass it to
-> `GooglePlayClient(tokenProvider:session:)`. See [Libraries](library.md).
+> `GooglePlayClient(tokenProvider:session:)`. For vitals, create a second one with
+> `scope: .playDeveloperReporting` and use
+> `GooglePlayClient(tokenProvider:reportingTokenProvider:session:)`. See [Libraries](library.md).
 
 ## Credentials
 
@@ -145,6 +156,8 @@ same format (for example, Codex under `~/.codex/skills`) can use them as-is.
 | `Could not read a Google service account key` | The file is not a service-account key. An OAuth client secret (`"installed"`/`"web"`) is a common mix-up. |
 | `403 … PERMISSION_DENIED` | The service account is not invited in Play Console, lacks the permission for that app, or was invited recently and the grant has not propagated yet. |
 | `404` on an app | Wrong `packageName`, or the app has never had a build uploaded in the Play Console. |
+| `403` from a vitals tool, naming the Play Developer Reporting API | Enable the Google Play Developer Reporting API in the key's Cloud project, and grant the service account **View app information** for the app in Play Console. New grants can take hours. |
+| A vitals tool reports no data | Vitals lag a day or two, and an app or version with little usage may have no rows. Try more `days`, or drop `versionCode`. |
 | `Tool '…' modifies Play Store state and is disabled` | Writes are off. Set `GOOGLE_PLAY_ENABLE_WRITES=1` in the server's `env`, or re-run the installer with `--writes`. |
 | `userFraction must be greater than 0 and less than 1` | `1.0` is not a full rollout on Play. Use `play_complete_rollout`. |
 | A write fails because changes are already in review | The write tools default to `changesInReviewBehavior: errorIfInReview` so they never cancel someone else's submission. Wait for the review, or pass `cancelInReviewAndSubmit` once the user agrees to cancel it. |

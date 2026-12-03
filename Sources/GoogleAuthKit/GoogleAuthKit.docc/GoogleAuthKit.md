@@ -7,6 +7,7 @@ Workload Identity Federation.
 
 GoogleAuthKit turns a Google Cloud identity into a short-lived bearer token for any Google API.
 It is scope-agnostic: the same types back the Play Developer API (``GoogleServiceAccountJWTGenerator/Scope/androidPublisher``),
+the Play Developer Reporting API (``GoogleServiceAccountJWTGenerator/Scope/playDeveloperReporting``),
 Firebase App Distribution (``GoogleServiceAccountJWTGenerator/Scope/cloudPlatform``), or any
 scope you construct.
 

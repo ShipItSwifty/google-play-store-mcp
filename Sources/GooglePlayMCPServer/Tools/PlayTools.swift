@@ -88,11 +88,15 @@ enum PlayTools {
 
     /// Optional in the schema so a configured `GOOGLE_PLAY_PACKAGE_NAME` can stand in for it;
     /// ``ToolArguments/packageName()`` still fails clearly when neither is present.
-    private static let packageArgument = ToolArgument.string(
+    static let packageArgument = ToolArgument.string(
         "packageName",
         "The app's package name, e.g. com.example.app. Optional when the server has GOOGLE_PLAY_PACKAGE_NAME set.")
 
-    static let readSpecs: [ToolSpec] = [
+    /// Every read tool: releases and reviews, Android vitals, then the raw read passthrough.
+    static let readSpecs: [ToolSpec] = releaseSpecs + vitalsSpecs + rawSpecs
+
+    /// Read tools over the Play Developer API: tracks, artifacts, reviews, and edit validation.
+    static let releaseSpecs: [ToolSpec] = [
         ToolSpec(
             name: "play_release_overview",
             description: """

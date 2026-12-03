@@ -1,7 +1,7 @@
 # google-play-store-mcp
 
-Swift clients for Google service-account authentication and the Google Play Developer API, plus an
-MCP server for Play release state. The libraries run on macOS and Linux; the server is read-only by
+Swift clients for Google service-account authentication, the Google Play Developer API, and the Play
+Developer Reporting API (Android vitals), plus an MCP server for Play release state and stability. The libraries run on macOS and Linux; the server is read-only by
 default.
 
 | Product | Purpose |
@@ -20,7 +20,7 @@ default.
    scripts/install-mcp.sh --service-account-path /path/to/service-account.json
    ```
 
-3. Ask your agent: “What's live on production for `com.example.app`, and how are reviews for the new version?”
+3. Ask your agent: “What's live on production for `com.example.app`, and how are reviews and crash rates for the new version?”
 
 Write tools appear only when `GOOGLE_PLAY_ENABLE_WRITES=1`. See the [tool catalog](guides/tools.md#tool-catalog)
 for what the server can do and how each tool has been verified.

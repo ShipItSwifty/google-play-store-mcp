@@ -73,6 +73,8 @@ def smoke(binary, legacy):
         tools = call("tools/list")
         names = {tool["name"] for tool in tools["tools"]}
         assert "play_release_overview" in names, names
+        assert "play_vitals_overview" in names, names
+        assert "play_api_get" in names, names
         assert all(tool["title"] and tool["annotations"]["readOnlyHint"] for tool in tools["tools"])
         if not legacy:
             assert tools["ttlMs"] == 0 and tools["cacheScope"] == "private"

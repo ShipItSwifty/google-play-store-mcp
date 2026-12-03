@@ -53,6 +53,23 @@ building on the lower-level edit methods.
 - ``GooglePlayCommitOptions``
 - ``GooglePlayClient/uploadDataSafetyLabels(packageName:safetyLabelsCSV:)``
 
+### Android vitals
+
+- ``GooglePlayClient/reporting``
+- ``GooglePlayReportingClient``
+- ``GooglePlayVitalsMetricSet``
+- ``GooglePlayVitalsTimeline``
+- ``GooglePlayVitalsOverview``
+- ``GooglePlayErrorIssue``
+- ``GooglePlayErrorReport``
+- ``GooglePlayVitalsAnomaly``
+- ``GooglePlayHourInterval``
+
+### Raw reads
+
+- ``GooglePlayClient/getRaw(_:api:)``
+- ``GooglePlayClient/API``
+
 ### Replying to reviews
 
 - ``GooglePlayClient/replyToReview(packageName:reviewId:replyText:)``

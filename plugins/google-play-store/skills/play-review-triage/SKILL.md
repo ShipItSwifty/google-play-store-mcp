@@ -26,7 +26,8 @@ Read-only. Uses `play_list_reviews` from the `google-play-store` MCP server.
    and one or two short verbatim quotes. Order by count × severity. Crashes and bugs on the newest
    version come first.
 4. Call out anything that appears **only on the newest app version**. That is the likeliest
-   regression.
+   regression. When the crash theme is large, check it against `play_list_error_issues` for that
+   `versionCode` so the summary says whether vitals confirm it.
 5. Note which low-star reviews already have a developer reply (`↳ replied:`) and which do not.
 6. **Replies (only if asked).** Draft a reply per review, under 350 characters, specific to what
    the reviewer reported. Show every draft with its review id and get explicit approval for each

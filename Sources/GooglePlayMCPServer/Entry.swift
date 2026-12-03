@@ -14,8 +14,8 @@ enum GooglePlayMCPVersion {
 }
 
 /// MCP server exposing the Google Play Developer API — tracks and staged rollouts, uploaded
-/// bundles and APKs, and recent user reviews, plus gated write tools for releasing and
-/// controlling a rollout.
+/// bundles and APKs, and recent user reviews — and the Play Developer Reporting API's Android
+/// vitals, plus gated write tools for releasing and controlling a rollout.
 ///
 /// The server performs no analysis of its own; it is driven by an AI agent (the MCP host),
 /// which calls these tools to gather state and reason about a release.
@@ -160,6 +160,12 @@ struct GooglePlayMCP {
             call over several list calls.
             play_list_reviews only covers roughly the last 7 days; say so when summarizing sentiment. Use its \
             minStars, maxStars, appVersionCode, and unrepliedOnly filters instead of fetching everything.
+            Stability comes from the Play Developer Reporting API: before advancing, resuming, or completing \
+            a rollout, call play_vitals_overview with the rolling versionCode and compare it with the \
+            version it replaces. play_list_error_issues then play_list_error_reports show what is crashing \
+            or hanging; play_query_vitals_metric covers the other vitals and breakdowns; \
+            play_list_vitals_anomalies lists regressions Google flagged. Vitals lag a day or two.
+            play_api_get is a raw GET for reads no typed tool covers; prefer the typed tools.
             Data safety is write-only in the Play API; it cannot be read back or verified here.
             \(writes)
             """
@@ -167,7 +173,8 @@ struct GooglePlayMCP {
 
     static let usage = """
         google-play-store-mcp — MCP server for the Google Play Developer API
-        (tracks, staged rollouts, uploaded bundles and APKs, user reviews).
+        (tracks, staged rollouts, uploaded bundles and APKs, user reviews) and the Play
+        Developer Reporting API (Android vitals: crash and ANR rates, error clusters).
 
         USAGE:
           google-play-store-mcp             Start the MCP server on stdio (default).

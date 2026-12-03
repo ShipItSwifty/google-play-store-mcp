@@ -90,6 +90,20 @@ struct LiveGooglePlayTests {
         }
     }
 
+    @Test("reads crash and ANR vitals and error issues from the Reporting API")
+    func readsVitals() async throws {
+        let (client, packageName) = try makeClient()
+
+        // Needs the Play Developer Reporting API enabled for the key's Cloud project; a 403 here
+        // means setup, and its message says what to enable.
+        let overview = try await client.reporting.vitalsOverview(packageName: packageName, days: 7)
+        #expect(overview.crashRate.freshnessKnown)
+        #expect(overview.crashRate.startDate <= overview.crashRate.endDate)
+        _ = try await client.reporting.searchErrorIssues(
+            packageName: packageName, interval: .lastDays(7), orderBy: "errorReportCount desc", pageSize: 5)
+        _ = try await client.reporting.listAnomalies(packageName: packageName, pageSize: 5)
+    }
+
     @Test("lists uploaded bundles and APKs")
     func listsArtifacts() async throws {
         let (client, packageName) = try makeClient()

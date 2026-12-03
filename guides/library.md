@@ -69,7 +69,28 @@ if let review = oneStar.first {
     try await client.replyToReview(
         packageName: "com.example.app", reviewId: review.reviewId, replyText: "Thanks, fixed in 4.2.1.")
 }
+
+// Android vitals, from the Play Developer Reporting API (its own host and OAuth2 scope).
+// Each timeline ends at the latest day Google has computed.
+let vitals = try await client.reporting.vitalsOverview(packageName: "com.example.app", days: 7, versionCode: 412)
+print(vitals.crashRate.startDate, vitals.crashRate.endDate, vitals.crashRate.rows.count)
+let anrIssues = try await client.reporting.searchErrorIssues(
+    packageName: "com.example.app", interval: .lastDays(7), filter: "errorIssueType = ANR",
+    orderBy: "errorReportCount desc", pageSize: 10)
+
+// Any other read, raw: the path follows the API's version prefix.
+let body = try await client.getRaw("/applications/com.example.app/reviews?maxResults=1")
 ```
+
+## Android vitals
+
+`client.reporting` is a `GooglePlayReportingClient` over the Play Developer Reporting API
+(`https://playdeveloperreporting.googleapis.com/v1beta1`). It shares the client's `URLSession`,
+retry policy, and error mapping. A client built from credentials mints a second token with the
+`playdeveloperreporting` scope on first use; the Play Developer API keeps its `androidpublisher`
+token. The API must be enabled in the service account's Cloud project, and the account needs
+*View app information* for the app; a `403` or `404` from it carries that guidance in its
+`GoogleAPIError`. Metric set queries are `POST …:query` and, like every `POST`, are not retried.
 
 ## Edits are transactions
 
@@ -106,3 +127,6 @@ so a 403 reads as `The caller does not have permission (PERMISSION_DENIED)` rath
 ```swift
 let client = GooglePlayClient(tokenProvider: { "test-token" }, session: mockSession)
 ```
+
+That token also authorizes `client.reporting`. To give vitals a separately scoped token, use
+`GooglePlayClient(tokenProvider:reportingTokenProvider:session:)`.

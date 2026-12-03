@@ -1,6 +1,6 @@
 # Privacy policy
 
-Last updated: October 3, 2026
+Last updated: December 3, 2026
 
 This policy covers the `google-play-store-mcp` server and the Google Play Store plugin for
 Claude Code. They are published by ShipItSwifty and owned by Arjang Consulting LLC.
