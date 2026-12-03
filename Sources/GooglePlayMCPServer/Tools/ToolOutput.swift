@@ -77,6 +77,92 @@ enum ToolOutput {
         let uploaded: Bool
         /// Always false: the Play API cannot read a Data safety declaration back.
         let verifiable: Bool
+        /// Which argument the CSV came from: `csvPath` or `safetyLabelsCSV`.
+        var source: String? = nil
+        /// The size of the CSV sent, in bytes.
+        var byteCount: Int? = nil
+    }
+
+    // MARK: - Store presence
+
+    struct StoreListing: Codable {
+        let packageName: String
+        /// The language the read was narrowed to, if any.
+        let language: String?
+        let details: GooglePlayAppDetails
+        /// Every listing read, with full text.
+        let listings: [GooglePlayListing]
+        /// Language to image type to image count; absent when images were not counted.
+        let imageCounts: [String: [String: Int]]?
+    }
+
+    struct ImageSet: Codable {
+        let imageType: String
+        let images: [GooglePlayImage]
+    }
+
+    struct Images: Codable {
+        let packageName: String
+        let language: String
+        let imageSets: [ImageSet]
+    }
+
+    struct TrackAudience: Codable {
+        let packageName: String
+        let track: String
+        let testers: GooglePlayTesters?
+        let countryAvailability: GooglePlayTrackCountryAvailability?
+        /// Part (`testers` or `countryAvailability`) to Play's reason for refusing it.
+        let unavailable: [String: String]?
+    }
+
+    struct ListingsUpdate: Codable {
+        let packageName: String
+        /// The committed edit.
+        let editId: String
+        let changes: [GooglePlayListingChange]
+    }
+
+    struct ListingsDeletion: Codable {
+        let packageName: String
+        let editId: String
+        let allLanguages: Bool
+        let deletedLanguages: [String]
+    }
+
+    struct AppDetailsUpdate: Codable {
+        let packageName: String
+        let editId: String
+        /// The details as Play returned them after the change.
+        let details: GooglePlayAppDetails
+    }
+
+    struct ImagesUpload: Codable {
+        let packageName: String
+        let editId: String
+        let language: String
+        let imageType: String
+        /// Images removed first because of `replaceExisting`.
+        let deleted: [GooglePlayImage]
+        let uploaded: [GooglePlayUploadedImage]
+    }
+
+    struct ImagesDeletion: Codable {
+        let packageName: String
+        let editId: String
+        let language: String
+        let imageType: String
+        let allImages: Bool
+        let deletedImageIds: [String]
+        /// What Play reported removing, for a delete-all.
+        let deleted: [GooglePlayImage]?
+    }
+
+    struct TestersUpdate: Codable {
+        let packageName: String
+        let editId: String
+        let track: String
+        let testers: GooglePlayTesters
     }
 
     // MARK: - Vitals

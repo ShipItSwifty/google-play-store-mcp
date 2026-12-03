@@ -247,6 +247,24 @@ public struct GooglePlayClient: Sendable {
         _ = try await send(try request("DELETE", path), notFoundOnRetryIsSuccess: true)
     }
 
+    /// Performs a DELETE request and decodes its response, or returns `nil` when the body is
+    /// empty. Retried on a transient failure, like every DELETE.
+    ///
+    /// For deletes that answer with what they removed, such as `edits.images.deleteall`. Unlike
+    /// ``delete(_:)``, a `404` on a retry is not treated as success: the response body is the
+    /// point of the call, and a retry cannot recover it.
+    func deleteReturning<T: Decodable>(_ path: String) async throws -> T? {
+        let request = try request("DELETE", path)
+        let data = try await send(request)
+        let blank = data.allSatisfy { $0 == 0x20 || $0 == 0x0A || $0 == 0x0D || $0 == 0x09 }
+        guard !blank else { return nil }
+        do {
+            return try JSONDecoder().decode(T.self, from: data)
+        } catch {
+            throw GoogleAPIError.decodingFailed(path: request.url?.path ?? "", type: "\(T.self)", underlying: error)
+        }
+    }
+
     /// Uploads in-memory binary data to the Play media-upload endpoint.
     ///
     /// Prefer ``uploadFile(path:fileURL:contentType:)`` for artifacts on disk: this holds the whole
@@ -266,7 +284,13 @@ public struct GooglePlayClient: Sendable {
     /// URLSession reads the file as it sends, so a multi-hundred-megabyte AAB never has to fit in
     /// memory — which matters most inside a long-running MCP server.
     public func uploadFile(path: String, fileURL: URL, contentType: String) async throws -> Data {
-        let request = try await uploadRequest(path: path, contentType: contentType)
+        try await uploadFile(path: path, fileURL: fileURL, contentType: contentType, query: "")
+    }
+
+    /// Streams a file to the media-upload endpoint, adding `query` (already percent-encoded,
+    /// without a leading `&`) after `uploadType=media`. Never retried, like every upload.
+    func uploadFile(path: String, fileURL: URL, contentType: String, query: String) async throws -> Data {
+        let request = try await uploadRequest(path: path, contentType: contentType, query: query)
 
         let size = (try? FileManager.default.attributesOfItem(atPath: fileURL.path)[.size] as? NSNumber)?.intValue
         logger.info("Uploading \(size.map { "\($0) bytes" } ?? "file") from \(fileURL.lastPathComponent) to \(path)")
@@ -277,8 +301,9 @@ public struct GooglePlayClient: Sendable {
     // MARK: - Private
 
     /// An authorized `POST` to the media-upload endpoint, with no body attached yet.
-    private func uploadRequest(path: String, contentType: String) async throws -> URLRequest {
-        guard let url = URL(string: "\(Self.uploadBaseURL)\(path)?uploadType=media") else {
+    private func uploadRequest(path: String, contentType: String, query: String = "") async throws -> URLRequest {
+        let extra = query.isEmpty ? "" : "&\(query)"
+        guard let url = URL(string: "\(Self.uploadBaseURL)\(path)?uploadType=media\(extra)") else {
             throw GoogleAPIError.invalidConfiguration(reason: "Google Play: invalid upload URL for path '\(path)'")
         }
         var request = URLRequest(url: url)

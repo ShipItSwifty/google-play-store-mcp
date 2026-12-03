@@ -21,6 +21,9 @@ Console account. You do this once per developer account.
      `play_reply_to_review` needs it to post.
    - Rollout and release tools: **Release to production, exclude devices, and use Play App
      Signing**, or **Release apps to testing tracks** for non-production tracks.
+   - Store listing, image, and app detail writes: **Manage store presence**.
+   - `play_set_track_testers`: **Manage testing tracks and edit tester lists**.
+   - `play_upload_data_safety_labels`: **Manage policy declarations**.
 4. Point the server at the key file (see [Credentials](#credentials)).
 
 New permissions can take a while (sometimes hours) to start working. A `403 PERMISSION_DENIED`

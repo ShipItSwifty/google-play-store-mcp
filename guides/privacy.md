@@ -17,15 +17,24 @@ no telemetry, analytics, or crash reporting. We cannot see your credentials, app
   it with Google's token endpoint (normally `https://oauth2.googleapis.com/token`, taken from
   the key). The access token is held in process memory and is not written to disk.
 - **Google Play data.** It sends authenticated requests to `https://androidpublisher.googleapis.com`
-  and returns the results to the Claude session that called the tool. This can include release
-  and track state, uploaded artifact metadata, and user reviews, which may contain reviewer
-  names and review text.
+  (the Play Developer API) and `https://playdeveloperreporting.googleapis.com` (the Play Developer
+  Reporting API) and returns the results to the Claude session that called the tool. This can
+  include release and track state, uploaded artifact metadata, user reviews (which may contain
+  reviewer names and review text), and Android vitals: aggregate crash, ANR, and performance
+  rates, error clusters, and individual error reports with stack traces and device models. It can
+  also include store presence: listing text, listing image URLs and hashes, the app's public
+  contact details, tester Google Group addresses, and track country availability.
+- **Raw reads.** The `play_api_get` tool performs a single read the agent chooses on either API.
+  Some of those reads (orders, purchases, voided purchases) return customer purchase data; the
+  tool only reads, and only when the agent calls it.
 - **Writes.** Write tools are off unless you enable them. When enabled, they can upload a build
-  from a local file, publish a release, change or halt a rollout, or submit a Data safety CSV.
+  from a local file, publish a release, change or halt a rollout, reply to a review, submit a Data
+  safety CSV (inline or read from a local file), change or delete store listings and app details,
+  upload listing images from local files or delete them, or replace a track's tester Google Groups.
 - **Optional federated sign-in.** If you configure GitHub Actions Workload Identity Federation,
   it also contacts GitHub's OIDC endpoint and Google's STS and IAM Credentials endpoints.
 - **Storage.** It creates no database and does not persist Play data or credentials. Standard
-  error may contain operational logs; they do not include credentials or review text.
+  error may contain operational logs; they do not include credentials, review text, or listing text.
 
 ## Third parties
 

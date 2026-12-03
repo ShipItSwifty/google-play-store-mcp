@@ -1,7 +1,9 @@
 # ``GooglePlayKit``
 
 A Google Play Developer API v3 client: tracks and staged rollouts, uploaded bundles and APKs,
-recent reviews, and the edit → upload → track → commit release workflow.
+recent reviews, store listings and images, app details, testers, and the edit → upload → track →
+commit release workflow. Through
+``GooglePlayClient/reporting``, it also reads Android vitals from the Play Developer Reporting API.
 
 ## Overview
 
@@ -52,6 +54,30 @@ building on the lower-level edit methods.
 - ``GooglePlayClient/completeRollout(packageName:track:commitOptions:)``
 - ``GooglePlayCommitOptions``
 - ``GooglePlayClient/uploadDataSafetyLabels(packageName:safetyLabelsCSV:)``
+
+### Store presence
+
+- ``GooglePlayClient/storePresence(packageName:language:includeImages:)``
+- ``GooglePlayClient/images(packageName:language:imageType:)``
+- ``GooglePlayClient/trackAudience(packageName:track:)``
+- ``GooglePlayClient/saveListings(packageName:_:commitOptions:)``
+- ``GooglePlayClient/removeListings(packageName:languages:commitOptions:)``
+- ``GooglePlayClient/removeAllListings(packageName:commitOptions:)``
+- ``GooglePlayClient/uploadImages(packageName:language:imageType:files:aiGeneratedState:replaceExisting:commitOptions:)``
+- ``GooglePlayClient/removeImages(packageName:language:imageType:imageIds:commitOptions:)``
+- ``GooglePlayClient/removeAllImages(packageName:language:imageType:commitOptions:)``
+- ``GooglePlayClient/saveAppDetails(packageName:details:commitOptions:)``
+- ``GooglePlayClient/replaceTesters(packageName:track:googleGroups:commitOptions:)``
+- ``GooglePlayClient/uploadDataSafetyLabels(packageName:csvFileURL:)``
+- ``GooglePlayClient/checkedImageFile(at:)``
+- ``GooglePlayClient/pathSegment(_:name:)``
+- ``GooglePlayCommittedEdit``
+- ``GooglePlayListing``
+- ``GooglePlayImage``
+- ``GooglePlayImageType``
+- ``GooglePlayAppDetails``
+- ``GooglePlayTesters``
+- ``GooglePlayTrackCountryAvailability``
 
 ### Android vitals
 

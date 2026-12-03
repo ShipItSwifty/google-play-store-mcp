@@ -23,12 +23,12 @@ extension GooglePlayClient {
 
     /// Fetches an existing edit session.
     public func getEdit(packageName: String, editId: String) async throws -> GooglePlayEdit {
-        try await get("/applications/\(packageName)/edits/\(editId)")
+        try await get(try editPath(packageName, editId))
     }
 
     /// Validates an edit without committing it.
     public func validateEdit(packageName: String, editId: String) async throws -> GooglePlayEdit {
-        try await post("/applications/\(packageName)/edits/\(editId):validate")
+        try await post(try editPath(packageName, editId, ":validate"))
     }
 
     /// Commits an edit, applying every change made within it.
@@ -42,12 +42,12 @@ extension GooglePlayClient {
         editId: String,
         options: GooglePlayCommitOptions = .default
     ) async throws -> GooglePlayEdit {
-        try await post("/applications/\(packageName)/edits/\(editId):commit\(options.queryString)")
+        try await post(try editPath(packageName, editId, ":commit\(options.queryString)"))
     }
 
     /// Deletes an edit, discarding every change made within it.
     public func deleteEdit(packageName: String, editId: String) async throws {
-        try await delete("/applications/\(packageName)/edits/\(editId)")
+        try await delete(try editPath(packageName, editId))
     }
 
     /// Runs `body` inside a throwaway edit, deleting the edit afterwards whether or not
@@ -86,8 +86,9 @@ extension GooglePlayClient {
 
     /// Fetches one track and its current releases.
     public func getTrack(packageName: String, track: String) async throws -> GooglePlayTrack {
-        try await withReadOnlyEdit(packageName: packageName) { editId in
-            try await get("/applications/\(packageName)/edits/\(editId)/tracks/\(track)")
+        _ = try Self.pathSegment(track, name: "track")
+        return try await withReadOnlyEdit(packageName: packageName) { editId in
+            try await get(try trackPath(packageName, editId, track))
         }
     }
 
@@ -123,18 +124,24 @@ extension GooglePlayClient {
     // Edit-scoped fetches, shared by the single-purpose reads and the overview.
 
     private func fetchTracks(packageName: String, editId: String) async throws -> [GooglePlayTrack] {
-        let response: GooglePlayTracksResponse = try await get("/applications/\(packageName)/edits/\(editId)/tracks")
+        let response: GooglePlayTracksResponse = try await get(try editPath(packageName, editId, "/tracks"))
         return response.tracks ?? []
     }
 
     private func fetchBundles(packageName: String, editId: String) async throws -> [GooglePlayBundle] {
-        let response: GooglePlayBundlesResponse = try await get("/applications/\(packageName)/edits/\(editId)/bundles")
+        let response: GooglePlayBundlesResponse = try await get(try editPath(packageName, editId, "/bundles"))
         return response.bundles ?? []
     }
 
     private func fetchApks(packageName: String, editId: String) async throws -> [GooglePlayApk] {
-        let response: GooglePlayApksResponse = try await get("/applications/\(packageName)/edits/\(editId)/apks")
+        let response: GooglePlayApksResponse = try await get(try editPath(packageName, editId, "/apks"))
         return response.apks ?? []
+    }
+
+    /// The path of one track in an edit, with the edit id and track name each encoded as one
+    /// segment.
+    func trackPath(_ packageName: String, _ editId: String, _ track: String) throws -> String {
+        try editPath(packageName, editId, "/tracks/\(try Self.pathSegment(track, name: "track"))")
     }
 
     // MARK: - Rollout control
@@ -143,7 +150,7 @@ extension GooglePlayClient {
     ///
     /// Prefer the rollout helpers below, which wrap this in their own edit and commit it.
     public func setTrack(packageName: String, editId: String, track: GooglePlayTrack) async throws -> GooglePlayTrack {
-        try await put("/applications/\(packageName)/edits/\(editId)/tracks/\(track.track)", body: track)
+        try await put(try trackPath(packageName, editId, track.track), body: track)
     }
 
     /// Runs `body` inside a new edit and commits it, deleting the edit instead if anything throws.
@@ -280,8 +287,9 @@ extension GooglePlayClient {
         commitOptions: GooglePlayCommitOptions,
         _ transform: (GooglePlayRelease) throws -> GooglePlayRelease
     ) async throws -> GooglePlayTrack {
-        try await withCommittedEdit(packageName: packageName, options: commitOptions) { editId in
-            let current: GooglePlayTrack = try await get("/applications/\(packageName)/edits/\(editId)/tracks/\(track)")
+        _ = try Self.pathSegment(track, name: "track")
+        return try await withCommittedEdit(packageName: packageName, options: commitOptions) { editId in
+            let current: GooglePlayTrack = try await get(try trackPath(packageName, editId, track))
             let releases = current.releases ?? []
             guard releases.contains(where: { targets.contains($0.status) }) else {
                 let wanted = targets.map(\.rawValue).sorted().joined(separator: " or ")
@@ -347,10 +355,14 @@ extension GooglePlayClient {
                 reason: "Google Play: fromTrack and toTrack are both '\(fromTrack)'; promote to a different track")
         }
         try GooglePlayUploadService.validateRollout(status: status, userFraction: userFraction)
+        _ = try Self.pathSegment(fromTrack, name: "fromTrack")
+        _ = try Self.pathSegment(toTrack, name: "toTrack")
 
         return try await withCommittedEdit(packageName: packageName, options: commitOptions) { editId in
-            async let sourceTrack: GooglePlayTrack = get("/applications/\(packageName)/edits/\(editId)/tracks/\(fromTrack)")
-            async let destinationTrack: GooglePlayTrack = get("/applications/\(packageName)/edits/\(editId)/tracks/\(toTrack)")
+            let sourcePath = try trackPath(packageName, editId, fromTrack)
+            let destinationPath = try trackPath(packageName, editId, toTrack)
+            async let sourceTrack: GooglePlayTrack = get(sourcePath)
+            async let destinationTrack: GooglePlayTrack = get(destinationPath)
             let source = try Self.promotionSource(
                 in: try await sourceTrack.releases ?? [], track: fromTrack, versionCodes: versionCodes)
 
@@ -495,8 +507,7 @@ extension GooglePlayClient {
             )
         }
         struct Request: Encodable { let replyText: String }
-        let allowed = CharacterSet.urlPathAllowed.subtracting(CharacterSet(charactersIn: "/?#"))
-        let id = reviewId.addingPercentEncoding(withAllowedCharacters: allowed) ?? reviewId
+        let id = try Self.pathSegment(reviewId, name: "reviewId")
         let response: GooglePlayReviewReplyResponse = try await post(
             "/applications/\(packageName)/reviews/\(id):reply", body: Request(replyText: text))
         return response.result ?? GooglePlayReviewReplyResult(replyText: text)

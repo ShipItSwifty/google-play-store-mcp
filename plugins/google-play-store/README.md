@@ -1,8 +1,9 @@
 # Google Play Store by ShipItSwifty
 
-Inspect your Android app's Google Play releases and recent reviews from Claude, and optionally
-advance, halt, resume, or complete a staged rollout, promote a build between tracks, or reply to
-reviews. This independent MIT-licensed plugin is maintained by
+Inspect your Android app's Google Play releases, recent reviews, store listings, and Android vitals
+(crash and ANR rates, error clusters with stack traces) from Claude, and optionally
+advance, halt, resume, or complete a staged rollout, promote a build between tracks, reply to
+reviews, or update store listings, images, app details, and testers. This independent MIT-licensed plugin is maintained by
 ShipItSwifty and is not affiliated with or endorsed by Google.
 
 ## What it includes
@@ -67,15 +68,20 @@ contain the token endpoint, so use a trusted Google-issued key. The server keeps
 client and access token in process memory; it does not create a database or persist review data.
 Claude's handling of conversation content follows your Claude account's settings and policies.
 
-Review results can contain reviewer names and review text. Reads of release state create and
-delete temporary Play edits without committing them. Enabled write tools can upload a build
+Review results can contain reviewer names and review text. Store presence results contain listing
+text, image URLs, the app's public contact details, and tester Google Group addresses. Vitals results contain aggregate
+rates and error reports with stack traces and device models. The `play_api_get` tool can make any
+single read on either API; some of those reads return customer purchase data. Reads of release
+state create and delete temporary Play edits without committing them. Enabled write tools can upload a build
 from a local file, publish or promote a release, change, halt, resume, or complete a rollout,
-post a public reply to a review, or submit a Data safety CSV. By default a write fails rather
+post a public reply to a review, submit a Data safety CSV, change or delete store listings and
+app details, upload listing images from local files or delete them, or replace a track's tester
+Google Groups. By default a write fails rather
 than cancel changes already in Play review. The skills ask for confirmation before changing
 Play state.
 
-Reviews cover roughly seven days. Crash and ANR data are unavailable through these tools, and
-Data safety declarations cannot be read back. See the
+Reviews cover roughly seven days. Vitals lag by a day or two and are reported in Pacific time
+days. Data safety declarations cannot be read back. See the
 [tool catalog](https://github.com/ShipItSwifty/google-play-store-mcp/blob/main/guides/tools.md)
 for the current tools and limitations.
 

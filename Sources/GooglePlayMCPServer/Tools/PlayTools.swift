@@ -92,8 +92,9 @@ enum PlayTools {
         "packageName",
         "The app's package name, e.g. com.example.app. Optional when the server has GOOGLE_PLAY_PACKAGE_NAME set.")
 
-    /// Every read tool: releases and reviews, Android vitals, then the raw read passthrough.
-    static let readSpecs: [ToolSpec] = releaseSpecs + vitalsSpecs + rawSpecs
+    /// Every read tool: releases and reviews, store presence, Android vitals, then the raw read
+    /// passthrough.
+    static let readSpecs: [ToolSpec] = releaseSpecs + storeReadSpecs + vitalsSpecs + rawSpecs
 
     /// Read tools over the Play Developer API: tracks, artifacts, reviews, and edit validation.
     static let releaseSpecs: [ToolSpec] = [
@@ -285,7 +286,11 @@ enum PlayTools {
     private static let trackArgument = ToolArgument.string(
         "track", "Track name: internal, alpha, beta, or production.", required: true)
 
-    static let writeSpecs: [ToolSpec] = [
+    /// Every write tool: releases, rollouts, replies, and Data safety, then store presence.
+    static let writeSpecs: [ToolSpec] = releaseWriteSpecs + storeWriteSpecs
+
+    /// Write tools for releases, rollouts, review replies, and the Data safety declaration.
+    static let releaseWriteSpecs: [ToolSpec] = [
         ToolSpec(
             name: "play_upload_and_release",
             description: """
@@ -503,27 +508,51 @@ enum PlayTools {
         ToolSpec(
             name: "play_upload_data_safety_labels",
             description: """
-                Upload a Data safety (Safety Labels) declaration from Play-format CSV content. \
-                Write-only: the Play API cannot read back the current declaration or tell a published \
-                one from a draft, so verify the result in the Play Console.
+                Submit the app's Data safety (Safety Labels) declaration from a Play-format CSV: pass \
+                csvPath (a local UTF-8 file of at most \(GooglePlayClient.dataSafetyCSVByteLimit) bytes) or \
+                safetyLabelsCSV (the CSV text), not both. It REPLACES the whole current declaration and \
+                applies immediately, with no edit or commit. Write-only: the Play API cannot read the \
+                declaration back or tell a published one from a draft, so verify the result in the Play \
+                Console. Confirm with the user before calling.
                 """,
             arguments: [
                 packageArgument,
-                .string("safetyLabelsCSV", "The full CSV content of the Safety Labels declaration.", required: true),
+                .string("csvPath", "Absolute path to the Safety Labels CSV file exported from or shaped like Play's template."),
+                .string("safetyLabelsCSV", "The full CSV content of the Safety Labels declaration, instead of csvPath."),
             ],
             isReadOnly: false
         ) { arguments, client in
             let packageName = try arguments.packageName()
-            try await client().uploadDataSafetyLabels(
-                packageName: packageName,
-                safetyLabelsCSV: try arguments.require("safetyLabelsCSV")
-            )
+            let path = arguments.string("csvPath")
+            let inline = arguments.string("safetyLabelsCSV")
+            let byteCount: Int
+            switch (path, inline) {
+            case (let path?, nil):
+                let csv = try GooglePlayClient.dataSafetyCSV(at: URL(fileURLWithPath: path))
+                byteCount = csv.utf8.count
+                try await client().uploadDataSafetyLabels(packageName: packageName, safetyLabelsCSV: csv)
+            case (nil, let csv?):
+                byteCount = csv.utf8.count
+                guard byteCount <= GooglePlayClient.dataSafetyCSVByteLimit else {
+                    throw GoogleAPIError.invalidConfiguration(
+                        reason: "safetyLabelsCSV is \(byteCount) bytes; the limit is \(GooglePlayClient.dataSafetyCSVByteLimit).")
+                }
+                try await client().uploadDataSafetyLabels(packageName: packageName, safetyLabelsCSV: csv)
+            case (.some, .some):
+                throw GoogleAPIError.invalidConfiguration(reason: "Pass csvPath or safetyLabelsCSV, not both.")
+            case (nil, nil):
+                throw GoogleAPIError.invalidConfiguration(
+                    reason: "Missing required argument: pass csvPath (a CSV file) or safetyLabelsCSV (the CSV text).")
+            }
             return try .rendered(
                 """
-                Safety Labels uploaded for \(packageName). The API returns no confirmation of \
-                the resulting state — verify the Data safety section in the Play Console.
+                Safety Labels uploaded for \(packageName) (\(byteCount) bytes, from \(path == nil ? "safetyLabelsCSV" : "csvPath")); \
+                they replace the previous declaration. The API returns no confirmation of the resulting \
+                state — verify the Data safety section in the Play Console.
                 """,
-                structured: ToolOutput.DataSafetyUpload(packageName: packageName, uploaded: true, verifiable: false))
+                structured: ToolOutput.DataSafetyUpload(
+                    packageName: packageName, uploaded: true, verifiable: false,
+                    source: path == nil ? "safetyLabelsCSV" : "csvPath", byteCount: byteCount))
         },
     ]
 

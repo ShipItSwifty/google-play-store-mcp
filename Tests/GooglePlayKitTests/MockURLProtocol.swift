@@ -33,9 +33,13 @@ struct MockHTTPResponse: Sendable {
 /// One recorded request, so a test can assert on method and path as well as the response.
 struct RecordedRequest: Sendable {
     let method: String
+    /// The path with percent-escapes decoded, as `URL.path` gives it.
     let path: String
     let query: String?
     let body: Data?
+    /// The path exactly as sent, percent-escapes intact, for asserting on encoding.
+    var encodedPath: String = ""
+    var contentType: String? = nil
 }
 
 /// A `URLProtocol` that answers requests from a per-session handler.
@@ -123,7 +127,11 @@ final class MockURLProtocol: URLProtocol, @unchecked Sendable {
                     method: request.httpMethod ?? "GET",
                     path: request.url?.path ?? "",
                     query: request.url?.query,
-                    body: body
+                    body: body,
+                    encodedPath: request.url.flatMap {
+                        URLComponents(url: $0, resolvingAgainstBaseURL: false)?.percentEncodedPath
+                    } ?? "",
+                    contentType: request.value(forHTTPHeaderField: "Content-Type")
                 ))
         }
 

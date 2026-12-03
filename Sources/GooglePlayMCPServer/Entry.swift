@@ -142,6 +142,11 @@ struct GooglePlayMCP {
             Commits fail by default when the app already has changes in Play review; pass \
             changesInReviewBehavior=cancelInReviewAndSubmit only after the user agrees to cancel that \
             review. Replies from play_reply_to_review are public and immediate; show the exact text first.
+            Store listing writes each commit one edit and go to Play review: put every language in one \
+            play_update_listings body instead of one call per language, and replace screenshots with \
+            play_upload_images replaceExisting rather than deleting first. Deleting every listing or every \
+            image of a type needs confirmDeleteAll. play_set_track_testers replaces the whole group list. \
+            play_upload_data_safety_labels replaces the whole Data safety declaration.
             """
             : """
             Write tools are disabled (GOOGLE_PLAY_ENABLE_WRITES is unset), so every tool is read-only. \
@@ -165,6 +170,9 @@ struct GooglePlayMCP {
             version it replaces. play_list_error_issues then play_list_error_reports show what is crashing \
             or hanging; play_query_vitals_metric covers the other vitals and breakdowns; \
             play_list_vitals_anomalies lists regressions Google flagged. Vitals lag a day or two.
+            Store presence: play_store_listing_overview returns app details, every localized listing, and \
+            image counts per language in one call (pass language for one listing uncut); play_list_images \
+            gives image ids; play_get_track_audience shows a track's tester Google Groups and countries.
             play_api_get is a raw GET for reads no typed tool covers; prefer the typed tools.
             Data safety is write-only in the Play API; it cannot be read back or verified here.
             \(writes)
@@ -173,8 +181,9 @@ struct GooglePlayMCP {
 
     static let usage = """
         google-play-store-mcp — MCP server for the Google Play Developer API
-        (tracks, staged rollouts, uploaded bundles and APKs, user reviews) and the Play
-        Developer Reporting API (Android vitals: crash and ANR rates, error clusters).
+        (tracks, staged rollouts, uploaded bundles and APKs, user reviews, store listings
+        and images, app details, track testers and countries) and the Play Developer
+        Reporting API (Android vitals: crash and ANR rates, error clusters).
 
         USAGE:
           google-play-store-mcp             Start the MCP server on stdio (default).
@@ -191,7 +200,8 @@ struct GooglePlayMCP {
 
         Optional: GOOGLE_PLAY_ENABLE_WRITES=1 additionally advertises the write tools
         (upload and release, promote between tracks, update, halt, resume, or complete a
-        staged rollout, reply to reviews, upload Data safety labels).
+        staged rollout, reply to reviews, upload Data safety labels, change store listings,
+        listing images, app details, and track testers).
         Unset, every advertised tool is read-only.
         """
 }

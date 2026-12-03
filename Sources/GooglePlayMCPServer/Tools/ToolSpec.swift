@@ -62,8 +62,8 @@ struct ToolArgument: Sendable {
             minimum: minimum.map { Double($0) }, maximum: maximum.map { Double($0) })
     }
 
-    static func stringArray(_ name: String, _ description: String) -> ToolArgument {
-        ToolArgument(name: name, kind: .stringArray, description: description, isRequired: false)
+    static func stringArray(_ name: String, _ description: String, required: Bool = false) -> ToolArgument {
+        ToolArgument(name: name, kind: .stringArray, description: description, isRequired: required)
     }
 
     static func number(

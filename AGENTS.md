@@ -79,6 +79,13 @@ Extracted from [ShipItSwifty](https://github.com/ShipItSwifty/shipitswifty), whi
     only ASCII letters, digits, underscores, and dots, for an explicit argument and for the
     configured default alike. Package names are interpolated into request paths, so one carrying
     `/`, `?`, or `..` would address a different resource than the tool names.
+15. **Every other identifier in a path is one encoded segment.** Track names, languages, image
+    ids, review ids, and edit ids go through `GooglePlayClient.pathSegment(_:name:)`, which
+    percent-encodes everything outside the URL path characters (and `/`) and refuses empty, `.`,
+    and `..`. Values Play issues come back unchanged, so requests stay byte-identical.
+16. **Bulk deletes need an explicit confirmation.** Deleting every listing or every image of a
+    type takes `confirmDeleteAll: true`, and clearing a track's testers `confirmRemoveAll: true`;
+    without it the tool fails, naming what would be deleted, before any request.
 
 ## MCP SDK and protocol
 
@@ -96,8 +103,11 @@ Extracted from [ShipItSwifty](https://github.com/ShipItSwifty/shipitswifty), whi
 
 ## Adding an MCP tool
 
-1. Add a `ToolSpec` to `PlayTools.readSpecs` or `PlayTools.writeSpecs` in
-   `Sources/GooglePlayMCPServer/Tools/PlayTools.swift`. The JSON Schema is derived from the
+1. Add a `ToolSpec` to the right list: `PlayTools.releaseSpecs` or `PlayTools.releaseWriteSpecs` in
+   `Sources/GooglePlayMCPServer/Tools/PlayTools.swift`, `PlayTools.storeReadSpecs` or
+   `PlayTools.storeWriteSpecs` in `StoreListingTools.swift`, `PlayTools.vitalsSpecs` in
+   `VitalsTools.swift`, or `PlayTools.rawSpecs` in `APIGetTool.swift`. `readSpecs` and `writeSpecs`
+   concatenate the lists. The JSON Schema is derived from the
    `arguments` array, so there is no separate schema to update and no dispatch `switch` to extend.
    Declare constraints on the argument (`allowedValues`, `minimum`/`maximum`,
    `exclusiveMinimum`/`exclusiveMaximum`) so hosts can reject a bad call before it reaches Play.
@@ -124,6 +134,11 @@ Extracted from [ShipItSwifty](https://github.com/ShipItSwifty/shipitswifty), whi
 - **Data safety is write-only.** `applications.dataSafety` accepts a Safety Labels CSV and returns
   an empty body. There is no read endpoint, and no published-vs-draft distinction. Verifying a Data
   safety declaration must happen in the Play Console UI.
+- **Store listing writes are edit-scoped and reviewed.** Each store write tool commits one edit;
+  `play_update_listings` patches languages that already have a listing and creates the rest, so
+  several languages go in one call. `edits.details.update` and `edits.testers.patch` are library
+  only (see the coverage table in `guides/tools.md`). Testers are Google Groups only; email lists
+  are not in the API.
 - **Reviews are ~7 days.** `reviews.list` will not return older reviews, however you page it.
 - **Most reads need an edit.** See invariant 1.
 - **Crash and ANR data come from a second API.** The Play Developer Reporting API (v1beta1) needs
