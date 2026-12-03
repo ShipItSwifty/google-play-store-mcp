@@ -18,8 +18,7 @@ enum PlayTools {
     /// Off by default: an agent exploring an app's release state should not be one malformed
     /// argument away from changing a production rollout.
     static func writesEnabled(_ environment: [String: String] = ProcessInfo.processInfo.environment) -> Bool {
-        guard let raw = environment["GOOGLE_PLAY_ENABLE_WRITES"]?.lowercased() else { return false }
-        return raw == "1" || raw == "true" || raw == "yes"
+        enabledCapabilities(environment).contains(.writes)
     }
 
     /// The package tools fall back to when a call omits `packageName`, from
@@ -36,12 +35,40 @@ enum PlayTools {
     /// Every tool this server can serve, read tools first.
     static let allSpecs: [ToolSpec] = readSpecs + writeSpecs
 
-    /// The tools advertised to the host, filtered by the write gate.
+    /// The tools advertised to the host: those whose every required switch is on.
+    static func specs(enabled capabilities: Set<Capability>) -> [ToolSpec] {
+        allSpecs.filter { $0.requiredCapabilities.isSubset(of: capabilities) }
+    }
+
+    /// The tools advertised when only the ordinary write switch is considered: every read tool,
+    /// plus, when `writesEnabled`, the write tools that need no other switch.
     static func specs(writesEnabled: Bool) -> [ToolSpec] {
-        writesEnabled ? allSpecs : readSpecs
+        specs(enabled: capabilities(writesEnabled: writesEnabled))
     }
 
     /// Dispatches one `tools/call` request.
+    static func call(
+        name: String,
+        arguments: [String: Value],
+        capabilities: Set<Capability>,
+        defaultPackageName: String? = nil,
+        clientProvider: @escaping ClientProvider
+    ) async throws -> CallTool.Result {
+        guard let spec = allSpecs.first(where: { $0.name == name }) else {
+            throw GoogleAPIError.invalidConfiguration(reason: "Unknown tool '\(name)'.")
+        }
+        // Distinguish "gated off" from "does not exist", and name every switch still off:
+        // otherwise a user who forgot one variable sees the same message as one who typo'd a name.
+        let missing = Capability.allCases.filter { spec.requiredCapabilities.contains($0) && !capabilities.contains($0) }
+        guard missing.isEmpty else {
+            let fixes = missing.map { "Set \($0.environmentVariable)=1 to enable \($0.unlocks)." }
+            throw GoogleAPIError.invalidConfiguration(
+                reason: "Tool '\(name)' modifies Play Store state and is disabled. \(fixes.joined(separator: " "))")
+        }
+        return try await spec.handler(ToolArguments(arguments, defaultPackageName: defaultPackageName), clientProvider)
+    }
+
+    /// Dispatches one `tools/call` request with only the ordinary write switch considered.
     static func call(
         name: String,
         arguments: [String: Value],
@@ -49,20 +76,9 @@ enum PlayTools {
         defaultPackageName: String? = nil,
         clientProvider: @escaping ClientProvider
     ) async throws -> CallTool.Result {
-        guard let spec = specs(writesEnabled: writesEnabled).first(where: { $0.name == name }) else {
-            // Distinguish "gated off" from "does not exist" — otherwise a user who forgot the
-            // env var sees the same message as one who typo'd a tool name.
-            if allSpecs.contains(where: { $0.name == name }) {
-                throw GoogleAPIError.invalidConfiguration(
-                    reason: """
-                        Tool '\(name)' modifies Play Store state and is disabled. Set \
-                        GOOGLE_PLAY_ENABLE_WRITES=1 to enable the write tools.
-                        """
-                )
-            }
-            throw GoogleAPIError.invalidConfiguration(reason: "Unknown tool '\(name)'.")
-        }
-        return try await spec.handler(ToolArguments(arguments, defaultPackageName: defaultPackageName), clientProvider)
+        try await call(
+            name: name, arguments: arguments, capabilities: capabilities(writesEnabled: writesEnabled),
+            defaultPackageName: defaultPackageName, clientProvider: clientProvider)
     }
 
     // MARK: - Read tools
@@ -92,9 +108,10 @@ enum PlayTools {
         "packageName",
         "The app's package name, e.g. com.example.app. Optional when the server has GOOGLE_PLAY_PACKAGE_NAME set.")
 
-    /// Every read tool: releases and reviews, store presence, the product catalog, Android vitals,
-    /// then the raw read passthrough.
-    static let readSpecs: [ToolSpec] = releaseSpecs + storeReadSpecs + monetizationReadSpecs + vitalsSpecs + rawSpecs
+    /// Every read tool: releases and reviews, store presence, the product catalog, purchases and
+    /// orders, Android vitals, then the raw read passthrough.
+    static let readSpecs: [ToolSpec] =
+        releaseSpecs + storeReadSpecs + monetizationReadSpecs + purchaseReadSpecs + vitalsSpecs + rawSpecs
 
     /// Read tools over the Play Developer API: tracks, artifacts, reviews, and edit validation.
     static let releaseSpecs: [ToolSpec] = [
@@ -287,8 +304,9 @@ enum PlayTools {
         "track", "Track name: internal, alpha, beta, or production.", required: true)
 
     /// Every write tool: releases, rollouts, replies, and Data safety, then store presence, then
-    /// the product catalog.
-    static let writeSpecs: [ToolSpec] = releaseWriteSpecs + storeWriteSpecs + monetizationWriteSpecs
+    /// the product catalog, then purchases and orders (which also need
+    /// ``Capability/purchaseWrites``).
+    static let writeSpecs: [ToolSpec] = releaseWriteSpecs + storeWriteSpecs + monetizationWriteSpecs + purchaseWriteSpecs
 
     /// Write tools for releases, rollouts, review replies, and the Data safety declaration.
     static let releaseWriteSpecs: [ToolSpec] = [

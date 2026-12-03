@@ -38,6 +38,7 @@ struct EntryTests {
         #expect(usage.contains("GOOGLE_PLAY_SERVICE_ACCOUNT_JSON_PATH"))
         #expect(usage.contains("GOOGLE_APPLICATION_CREDENTIALS"))
         #expect(usage.contains("GOOGLE_PLAY_ENABLE_WRITES"))
+        #expect(usage.contains("GOOGLE_PLAY_ENABLE_PURCHASE_WRITES"))
         #expect(usage.contains("GOOGLE_PLAY_PACKAGE_NAME"))
     }
 
@@ -130,6 +131,20 @@ struct ServerInstructionsTests {
         #expect(writable.contains("userFraction"))
     }
 
+    @Test("instructions name the purchase write tools only when both switches are on")
+    func instructionsReflectPurchaseGate() {
+        let advertisedOnly: [(Set<PlayTools.Capability>, Bool)] = [
+            ([], false), ([.writes], false), ([.purchaseWrites], false), ([.writes, .purchaseWrites], true),
+        ]
+        for (capabilities, open) in advertisedOnly {
+            let text = GooglePlayMCP.instructions(capabilities: capabilities)
+            #expect(text.contains("play_get_orders"))
+            #expect(text.contains("play_manage_order") == open)
+            #expect(text.contains("GOOGLE_PLAY_ENABLE_PURCHASE_WRITES") == !open)
+            #expect(text.contains("explicit user request") == open)
+        }
+    }
+
     @Test("instructions name the default package when one is configured")
     func instructionsMentionDefaultPackage() {
         #expect(GooglePlayMCP.instructions(writesEnabled: false, defaultPackageName: "com.example.app").contains("com.example.app"))
@@ -139,8 +154,9 @@ struct ServerInstructionsTests {
     @Test("every tool the instructions name exists in the catalog")
     func instructionsNameRealTools() {
         let names = Set(PlayTools.allSpecs.map(\.name))
-        for writesEnabled in [false, true] {
-            let text = GooglePlayMCP.instructions(writesEnabled: writesEnabled)
+        let combinations: [Set<PlayTools.Capability>] = [[], [.writes], [.purchaseWrites], [.writes, .purchaseWrites]]
+        for capabilities in combinations {
+            let text = GooglePlayMCP.instructions(capabilities: capabilities)
             let mentioned = text.split(whereSeparator: { !$0.isLetter && $0 != "_" })
                 .map(String.init)
                 .filter { $0.hasPrefix("play_") }

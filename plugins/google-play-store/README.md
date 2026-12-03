@@ -72,7 +72,9 @@ Claude's handling of conversation content follows your Claude account's settings
 Review results can contain reviewer names and review text. Store presence results contain listing
 text, image URLs, the app's public contact details, and tester Google Group addresses. Product
 catalog results contain product ids, titles and descriptions, prices per region, and offer
-settings. Vitals results contain aggregate
+settings. Order and purchase results contain order ids, purchase tokens, products, prices, purchase
+and refund states, and the buyer's country; the tools leave out email addresses, names, the rest of
+the buyer address, and account ids. Vitals results contain aggregate
 rates and error reports with stack traces and device models. The `play_api_get` tool can make any
 single read on either API; some of those reads return customer purchase data. Reads of release
 state create and delete temporary Play edits without committing them. Enabled write tools can upload a build
@@ -82,7 +84,9 @@ app details, upload listing images from local files or delete them, replace a tr
 Google Groups, or create, change, activate, deactivate, or delete subscriptions, base plans,
 offers, one-time products, purchase options, and in-app products, and migrate subscribers to new
 prices. Product catalog changes are not edit-scoped: they take effect immediately, and deletes,
-price migrations, and offer cancellations need explicit confirmation. By default a write fails rather
+price migrations, and offer cancellations need explicit confirmation. Refunds, subscription
+cancellations and revocations, and other purchase writes are never enabled by this plugin's settings:
+they also need `GOOGLE_PLAY_ENABLE_PURCHASE_WRITES=1` in the server's environment. By default a write fails rather
 than cancel changes already in Play review. The skills ask for confirmation before changing
 Play state.
 

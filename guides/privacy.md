@@ -27,6 +27,17 @@ no telemetry, analytics, or crash reporting. We cannot see your credentials, app
   reads return subscriptions, base plans, offers, one-time products, and in-app products: their
   ids, titles and descriptions, regional prices, and offer settings. Price conversion sends the
   price you give to Google and returns its regional equivalents.
+- **Purchases and orders.** The purchase tools read orders (state, products, prices, tax,
+  developer revenue, the buyer's country, refund history), one-time and subscription purchases
+  by purchase token (states, products, expiry, renewal, cancellation reason category), voided
+  purchases (refunds, cancellations, and chargebacks of the last 30 days at most), and external
+  transactions (amounts and the user's tax region). Google's responses can also hold the buyer's
+  postal code and state, a Subscribe with Google profile (email address and names), obfuscated
+  account ids, free-text cancellation survey answers, and developer payloads; the tools leave all
+  of these out of their results. Results carry the purchase token or order id of what was looked
+  up, so the agent can follow up; other purchases' tokens are shortened. Purchase tokens, order
+  ids, and external transaction ids are never written to logs, and error messages show only a
+  short prefix of them.
 - **Raw reads.** The `play_api_get` tool performs a single read the agent chooses on either API.
   Some of those reads (orders, purchases, voided purchases) return customer purchase data; the
   tool only reads, and only when the agent calls it.
@@ -39,6 +50,13 @@ no telemetry, analytics, or crash reporting. We cannot see your credentials, app
   offers, and migrate a base plan's subscribers to current prices. These take effect immediately
   rather than through a Play edit; deletes, cancellations, and price migrations need an explicit
   confirmation argument.
+- **Purchase writes.** A second switch, `GOOGLE_PLAY_ENABLE_PURCHASE_WRITES`, is off by default
+  and is never set by the plugin; only with it *and* the write switch on can the server refund
+  orders (optionally revoking access), answer chargeback refund reviews, cancel, revoke, or defer
+  subscriptions, acknowledge or consume purchases, schedule or cancel subscribers' plan changes,
+  target offers at a subscriber, and report or refund external transactions. These take effect
+  immediately and cannot be undone. Each call acts on one order or purchase and also needs a
+  per-call confirmation argument.
 - **Optional federated sign-in.** If you configure GitHub Actions Workload Identity Federation,
   it also contacts GitHub's OIDC endpoint and Google's STS and IAM Credentials endpoints.
 - **Storage.** It creates no database and does not persist Play data or credentials. Standard

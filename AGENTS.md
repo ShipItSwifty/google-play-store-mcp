@@ -11,7 +11,8 @@ Three products in one package:
 - **`GooglePlayKit`** — Google Play Developer API v3 client, DTOs, and the release workflow, plus
   `GooglePlayReportingClient` (reached as `client.reporting`) for the Play Developer Reporting API
   (Android vitals). Depends on `GoogleAuthKit`.
-- **`google-play-store-mcp`** — MCP server over stdio, read-only unless `GOOGLE_PLAY_ENABLE_WRITES=1`.
+- **`google-play-store-mcp`** — MCP server over stdio, read-only unless `GOOGLE_PLAY_ENABLE_WRITES=1`;
+  purchase writes also need `GOOGLE_PLAY_ENABLE_PURCHASE_WRITES=1`.
 
 The repo also ships a Claude Code plugin (`.claude-plugin/marketplace.json` →
 `plugins/google-play-store/`). It registers the server by name and carries workflow skills
@@ -26,7 +27,8 @@ Extracted from [ShipItSwifty](https://github.com/ShipItSwifty/shipitswifty), whi
 - `Sources/GooglePlayKit/GooglePlayReadAPI.swift` — the edit lifecycle, and the most subtle code here
 - `Sources/GooglePlayMCPServer/Tools/PlayTools.swift` — the tool catalog and the write gate
   (vitals tools in `VitalsTools.swift`, the raw passthrough in `APIGetTool.swift`, product catalog
-  tools in `MonetizationTools.swift` and `MonetizationWriteTools.swift`)
+  tools in `MonetizationTools.swift` and `MonetizationWriteTools.swift`, purchase and order tools in
+  `PurchaseTools.swift` and `PurchaseWriteTools.swift`, the switches in `Capabilities.swift`)
 - `Sources/GooglePlayKit/GooglePlayMonetizationAPI.swift` — the catalog API: not edit-scoped, so
   every write is live the moment Google accepts it
 - `Sources/GooglePlayKit/GooglePlayReportingClient.swift` — the second API, and its freshness handling
@@ -96,6 +98,23 @@ Extracted from [ShipItSwifty](https://github.com/ShipItSwifty/shipitswifty), whi
     cancel need an explicit `confirmDelete`, `confirmPriceMigration`, or `confirmCancel`, refused
     by name before any request. Catalog ids also go through `GooglePlayClient.monetizationSegment`,
     which refuses `:` so an id cannot start a custom method (`…:archive`).
+18. **Purchase writes need their own switch.** Refunds, subscription cancellation, revocation and
+    deferral, acknowledging and consuming purchases, subscriber plan and offer changes, and
+    external transactions (`PurchaseWriteTools.swift`) declare `requires: [.purchaseWrites]`, so
+    they are advertised and served only when `GOOGLE_PLAY_ENABLE_WRITES` *and*
+    `GOOGLE_PLAY_ENABLE_PURCHASE_WRITES` are on; a call with either off is refused naming each
+    missing variable. Switches are `PlayTools.Capability` cases, and a tool's
+    `requiredCapabilities` must all be on (`PlayTools.specs(enabled:)`); add a switch as a new case,
+    never as another boolean. The plugin's `user_config` and `.mcp.json` must never set the purchase
+    switch (`check-plugin.py` fails if they do). Each purchase write also needs `confirm: true`, a
+    weaker guard the model sets itself, acts on one order or purchase, and is a never-retried `POST`.
+19. **Purchase identifiers stay out of logs and errors.** Purchase tokens, order ids, and external
+    transaction ids go through `GooglePlayClient.purchaseSegment`; `loggablePath` replaces the
+    segment after `tokens/`, `orders/`, and `externalTransactions/` (keeping only a known custom
+    method) and drops query strings, and errors name them only by `abbreviatedIdentifier`, even
+    when Google's error body repeats one. Purchase tool payloads leave out the buyer's address
+    beyond country, profile and email fields, obfuscated account ids, survey free text, and
+    developer payloads.
 
 ## MCP SDK and protocol
 
@@ -117,6 +136,8 @@ Extracted from [ShipItSwifty](https://github.com/ShipItSwifty/shipitswifty), whi
    `Sources/GooglePlayMCPServer/Tools/PlayTools.swift`, `PlayTools.storeReadSpecs` or
    `PlayTools.storeWriteSpecs` in `StoreListingTools.swift`, `PlayTools.monetizationReadSpecs` in
    `MonetizationTools.swift` or `PlayTools.monetizationWriteSpecs` in `MonetizationWriteTools.swift`,
+   `PlayTools.purchaseReadSpecs` in `PurchaseTools.swift` or `PlayTools.purchaseWriteSpecs` in
+   `PurchaseWriteTools.swift` (which also pass `requires: [.purchaseWrites]`),
    `PlayTools.vitalsSpecs` in `VitalsTools.swift`, or `PlayTools.rawSpecs` in `APIGetTool.swift`. `readSpecs` and `writeSpecs`
    concatenate the lists. The JSON Schema is derived from the
    `arguments` array, so there is no separate schema to update and no dispatch `switch` to extend.
@@ -169,7 +190,14 @@ Extracted from [ShipItSwifty](https://github.com/ShipItSwifty/shipitswifty), whi
   single-item `get` (only a `POST` `batchGet`), and `onetimeproducts.patch` is the one method on a
   lower-case `onetimeproducts` path. `inappproducts` is the older API: unsupported for
   subscriptions, and products converted to the new one-time product model must use
-  `monetization.onetimeproducts`. Purchases, orders, and refunds are out of scope.
+  `monetization.onetimeproducts`. Purchases, orders, and refunds have their own tools (invariants
+  18 and 19).
+- **Purchases and orders are not edit-scoped, and most writes cannot be undone.** There is no v1
+  `purchases.subscriptions.get` any more; acknowledging a subscription is v1-only
+  (`purchases.subscriptions.acknowledge`). The deprecated v1 subscription `cancel` and `defer` are
+  library only; the tools use the `subscriptionsv2` methods. `purchases.products.get` (v1) is only
+  needed for `purchaseType` (promo-code and rewarded purchases). Voided purchases look back at
+  most 30 days. `subscriptionsv2.defer` requires the subscription's current `etag`.
 - **Replies are public and immediate.** `reviews.reply` is not edit-scoped and has no draft state;
   Play rejects replies over about 350 characters.
 

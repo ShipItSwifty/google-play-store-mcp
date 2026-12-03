@@ -28,6 +28,12 @@ Console account. You do this once per developer account.
      catalog call returns `403`, check these first.
    - `play_set_track_testers`: **Manage testing tracks and edit tester lists**.
    - `play_upload_data_safety_labels`: **Manage policy declarations**.
+   - Purchases, orders, voided purchases, and external transactions (the `play_get_*` purchase
+     reads and the purchase write tools): Google's getting-started guide says the Play Billing
+     APIs need **View financial data, orders, and cancellation survey responses** and **Manage
+     orders and subscriptions**. It does not map them to individual methods; reads presumably need
+     the first and refunds, cancellations, and the other purchase writes the second. Not confirmed:
+     which permission external transactions need, and whether the reads work without the second.
 4. Point the server at the key file (see [Credentials](#credentials)).
 
 New permissions can take a while (sometimes hours) to start working. A `403 PERMISSION_DENIED`
@@ -62,6 +68,7 @@ Optional:
 |---|---|
 | `GOOGLE_PLAY_PACKAGE_NAME` | Package used when a tool call omits `packageName`, so a single-app setup never has to be asked for it. An explicit argument always wins. |
 | `GOOGLE_PLAY_ENABLE_WRITES` | `1` advertises the write tools (see [Tools](tools.md)). |
+| `GOOGLE_PLAY_ENABLE_PURCHASE_WRITES` | `1`, together with `GOOGLE_PLAY_ENABLE_WRITES=1`, also advertises the purchase write tools: refunds, subscription cancellation, revocation, and deferral, acknowledging and consuming purchases, subscriber plan and offer changes, and external transactions. On its own it enables nothing. Neither the installer nor the plugin sets it; add it to the server's `env` by hand. |
 
 The service account needs Play Developer API access to the app, granted in the Play Console under
 **Users and permissions**. Credentials are resolved on the first tool call, so a credential problem
@@ -113,7 +120,9 @@ uses TOML in `~/.codex/config.toml` under `[mcp_servers.google-play-store]`):
 }
 ```
 
-Add `"GOOGLE_PLAY_ENABLE_WRITES": "1"` to that `env` block to enable the write tools.
+Add `"GOOGLE_PLAY_ENABLE_WRITES": "1"` to that `env` block to enable the write tools. To also
+allow refunds and other purchase writes, add `"GOOGLE_PLAY_ENABLE_PURCHASE_WRITES": "1"` as well;
+they move customers' money and cannot be undone.
 
 | Client | Config file |
 |---|---|
@@ -165,7 +174,7 @@ same format (for example, Codex under `~/.codex/skills`) can use them as-is.
 | `404` on an app | Wrong `packageName`, or the app has never had a build uploaded in the Play Console. |
 | `403` from a vitals tool, naming the Play Developer Reporting API | Enable the Google Play Developer Reporting API in the key's Cloud project, and grant the service account **View app information** for the app in Play Console. New grants can take hours. |
 | A vitals tool reports no data | Vitals lag a day or two, and an app or version with little usage may have no rows. Try more `days`, or drop `versionCode`. |
-| `Tool '…' modifies Play Store state and is disabled` | Writes are off. Set `GOOGLE_PLAY_ENABLE_WRITES=1` in the server's `env`, or re-run the installer with `--writes`. |
+| `Tool '…' modifies Play Store state and is disabled` | Writes are off. Set `GOOGLE_PLAY_ENABLE_WRITES=1` in the server's `env`, or re-run the installer with `--writes`. For a purchase write tool the message also names `GOOGLE_PLAY_ENABLE_PURCHASE_WRITES`, which must be set by hand. |
 | `userFraction must be greater than 0 and less than 1` | `1.0` is not a full rollout on Play. Use `play_complete_rollout`. |
 | A write fails because changes are already in review | The write tools default to `changesInReviewBehavior: errorIfInReview` so they never cancel someone else's submission. Wait for the review, or pass `cancelInReviewAndSubmit` once the user agrees to cancel it. |
 | A commit is rejected asking for `changesNotSentForReview` | Pass `changesNotSentForReview: true`; then send the change for review from the Play Console. |

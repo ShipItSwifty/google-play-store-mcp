@@ -310,14 +310,20 @@ struct ToolSpec: Sendable {
     /// Whether the tool only reads. Advertised to the host as `readOnlyHint`, which is what lets
     /// a client auto-approve a lookup instead of prompting for every call.
     let isReadOnly: Bool
+    /// The switches that must all be on for the tool to be advertised or served. A tool that is
+    /// not read-only always needs ``PlayTools/Capability/writes``.
+    let requiredCapabilities: Set<PlayTools.Capability>
     let handler: Handler
 
+    /// - Parameter requires: Switches the tool needs on top of the write switch every non-read-only
+    ///   tool needs, such as ``PlayTools/Capability/purchaseWrites``.
     init(
         name: String,
         description: String,
         arguments: [ToolArgument] = [],
         title: String? = nil,
         isReadOnly: Bool = true,
+        requires: Set<PlayTools.Capability> = [],
         handler: @escaping Handler
     ) {
         self.name = name
@@ -325,6 +331,7 @@ struct ToolSpec: Sendable {
         self.description = description
         self.arguments = arguments
         self.isReadOnly = isReadOnly
+        self.requiredCapabilities = isReadOnly ? requires : requires.union([.writes])
         self.handler = handler
     }
 

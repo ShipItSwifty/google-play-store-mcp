@@ -18,6 +18,8 @@ CREDENTIAL_VARIABLES = (
 def smoke(binary, legacy):
     environment = dict(os.environ)
     environment["GOOGLE_PLAY_ENABLE_WRITES"] = "false"
+    # The purchase switch alone must not open anything: it only adds to the write switch.
+    environment["GOOGLE_PLAY_ENABLE_PURCHASE_WRITES"] = "1"
     for key in CREDENTIAL_VARIABLES:
         environment.pop(key, None)
     process = subprocess.Popen(
@@ -75,6 +77,8 @@ def smoke(binary, legacy):
         assert "play_release_overview" in names, names
         assert "play_vitals_overview" in names, names
         assert "play_api_get" in names, names
+        assert "play_get_orders" in names, names
+        assert "play_manage_order" not in names, names
         assert all(tool["title"] and tool["annotations"]["readOnlyHint"] for tool in tools["tools"])
         if not legacy:
             assert tools["ttlMs"] == 0 and tools["cacheScope"] == "private"
@@ -82,6 +86,11 @@ def smoke(binary, legacy):
         called = call("tools/call", {"name": "play_list_tracks", "arguments": {"packageName": "com.example.app"}})
         assert called["isError"] is True, called
         assert "credentials" in called["content"][0]["text"], called
+        refund = {"packageName": "com.example.app", "action": "refund", "orderId": "GPA.1234-5678-9012-34567", "confirm": True}
+        refused = call("tools/call", {"name": "play_manage_order", "arguments": refund})
+        assert refused["isError"] is True, refused
+        assert "GOOGLE_PLAY_ENABLE_WRITES" in refused["content"][0]["text"], refused
+        assert "GPA.1234-5678-9012-34567" not in refused["content"][0]["text"], refused
         # Closing stdin must end the process, so the server exits with its host.
         process.stdin.close()
         assert process.wait(timeout=10) == 0

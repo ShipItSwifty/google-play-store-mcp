@@ -238,6 +238,13 @@ public struct GooglePlayClient: Sendable {
         _ = try await send(try request("POST", path, body: body))
     }
 
+    /// Performs a POST request with no body, discarding the response body. Never retried.
+    ///
+    /// For methods that take no request and answer with nothing, such as `orders.refund`.
+    func postExpectingNoContent(_ path: String) async throws {
+        _ = try await send(try request("POST", path))
+    }
+
     /// Performs a DELETE request, discarding the (empty) response body.
     ///
     /// `edits.delete` returns 204 with no content, so there is nothing to decode. Retried on a
@@ -261,7 +268,7 @@ public struct GooglePlayClient: Sendable {
         do {
             return try JSONDecoder().decode(T.self, from: data)
         } catch {
-            throw GoogleAPIError.decodingFailed(path: request.url?.path ?? "", type: "\(T.self)", underlying: error)
+            throw GoogleAPIError.decodingFailed(path: Self.loggablePath(of: request), type: "\(T.self)", underlying: error)
         }
     }
 
@@ -310,7 +317,8 @@ public struct GooglePlayClient: Sendable {
         request.httpMethod = "POST"
         request.setValue("Bearer \(try await bearerToken())", forHTTPHeaderField: "Authorization")
         request.setValue(contentType, forHTTPHeaderField: "Content-Type")
-        request.timeoutInterval = 600  // 10 minutes — AAB uploads can be large
+        // 10 minutes: AAB uploads can be large.
+        request.timeoutInterval = 600
         return request
     }
 
@@ -341,7 +349,7 @@ public struct GooglePlayClient: Sendable {
     private func responseData(for request: URLRequest) async throws -> (Data, URLResponse) {
         do { return try await session.data(for: request) } catch {
             throw GoogleAPIError.apiError(
-                statusCode: 0, body: "Request to \(request.url?.path ?? "") failed: \(error.localizedDescription)")
+                statusCode: 0, body: "Request to \(Self.loggablePath(of: request)) failed: \(error.localizedDescription)")
         }
     }
 
@@ -353,7 +361,7 @@ public struct GooglePlayClient: Sendable {
 
     private func request(_ method: String, _ path: String, api: API = .publisher) throws -> URLRequest {
         guard let url = URL(string: "\(api.baseURL)\(path)") else {
-            throw GoogleAPIError.invalidConfiguration(reason: "Google Play: invalid URL for path '\(path)'")
+            throw GoogleAPIError.invalidConfiguration(reason: "Google Play: invalid URL for path '\(Self.loggablePath(path))'")
         }
         var request = URLRequest(url: url)
         request.httpMethod = method
@@ -374,7 +382,7 @@ public struct GooglePlayClient: Sendable {
         do {
             return try JSONDecoder().decode(T.self, from: data)
         } catch {
-            throw GoogleAPIError.decodingFailed(path: request.url?.path ?? "", type: "\(T.self)", underlying: error)
+            throw GoogleAPIError.decodingFailed(path: Self.loggablePath(of: request), type: "\(T.self)", underlying: error)
         }
     }
 
@@ -388,7 +396,7 @@ public struct GooglePlayClient: Sendable {
         notFoundOnRetryIsSuccess: Bool = false
     ) async throws -> Data {
         let method = request.httpMethod ?? "GET"
-        let path = Self.loggablePath(request.url?.path ?? "")
+        let path = Self.loggablePath(of: request)
         let attempts = GooglePlayRetryPolicy.idempotentMethods.contains(method) ? max(1, retryPolicy.maxAttempts) : 1
 
         var attempt = 1
@@ -446,14 +454,43 @@ public struct GooglePlayClient: Sendable {
         return 0
     }
 
-    /// A request path safe to log: the segment after `tokens/` is a purchase token, so it is
-    /// replaced rather than written to the log.
+    /// The path segments whose next segment identifies a customer's purchase: a purchase token
+    /// (`tokens/`), an order id (`orders/`), or an external transaction id
+    /// (`externalTransactions/`).
+    static let redactedPathPrefixes: Set<String> = ["tokens", "orders", "externalTransactions"]
+
+    /// The custom methods kept after a redacted segment, so a log still says which action ran.
+    /// Only these are kept: anything else after a `:` could be part of the identifier.
+    static let loggableCustomMethods: Set<String> = [
+        "refund", "reviewrefund", "acknowledge", "consume", "cancel", "defer", "revoke",
+        "activateOfferTargeting", "deactivateOfferTargeting", "schedulePlanTransition", "cancelPlanTransition",
+    ]
+
+    /// A request path safe to log or put in an error.
+    ///
+    /// The segment after `tokens/`, `orders/`, or `externalTransactions/` identifies a customer's
+    /// purchase, so it is replaced by `…`, keeping only a known custom method such as `:refund`.
+    /// A query string, if any, is dropped: it can carry order ids (`orders:batchGet`). Pass the
+    /// path percent-encoded, as ``loggablePath(of:)`` does, so an encoded `/` inside an identifier
+    /// cannot split it into segments that escape redaction.
     static func loggablePath(_ path: String) -> String {
-        var segments = path.split(separator: "/", omittingEmptySubsequences: false).map(String.init)
-        for index in segments.indices.dropLast() where segments[index] == "tokens" {
-            segments[index + 1] = "…"
+        let withoutQuery = path.split(separator: "?", maxSplits: 1, omittingEmptySubsequences: false).first ?? ""
+        var segments = withoutQuery.split(separator: "/", omittingEmptySubsequences: false).map(String.init)
+        for index in segments.indices.dropLast() where redactedPathPrefixes.contains(segments[index]) {
+            let segment = segments[index + 1]
+            var method = ""
+            if let colon = segment.lastIndex(of: ":"), loggableCustomMethods.contains(String(segment[segment.index(after: colon)...])) {
+                method = String(segment[colon...])
+            }
+            segments[index + 1] = "…" + method
         }
         return segments.joined(separator: "/")
+    }
+
+    /// The loggable form of `request`'s path, read percent-encoded.
+    static func loggablePath(of request: URLRequest) -> String {
+        let encoded = request.url.flatMap { URLComponents(url: $0, resolvingAgainstBaseURL: false)?.percentEncodedPath }
+        return loggablePath(encoded ?? "")
     }
 
     /// Adds what an agent or operator can do about a Reporting API refusal to Google's message.

@@ -4,7 +4,10 @@
 
 Read tools are always advertised. Write tools appear only when `GOOGLE_PLAY_ENABLE_WRITES=1` —
 an agent exploring release state should not be one malformed argument away from changing a
-production rollout.
+production rollout. The purchase write tools (refunds, cancellations, revocations, deferrals,
+acknowledgements, plan changes, external transactions) also need
+`GOOGLE_PLAY_ENABLE_PURCHASE_WRITES=1`; with only one of the two switches on they are neither
+advertised nor served. See [Purchases and orders](#purchases-and-orders).
 
 "Kind" is whether it reads or changes Play state. "Live-verified" is how far it has been
 exercised against a real Play Console account (see [Verification status](#verification-status)).
@@ -12,7 +15,8 @@ exercised against a real Play Console account (see [Verification status](#verifi
 On connect, the server also sends the host a short set of **instructions**: start with
 `play_release_overview`, the 7-day review window, check vitals before advancing a rollout, which
 store presence tool answers what, which product catalog tool answers what, use `play_api_get` only
-when no typed tool fits, the Data safety limitation, and whether writes are enabled (including that
+when no typed tool fits, the Data safety limitation, the purchase read tools (and to look up only the orders or
+purchases the user names), and whether writes and purchase writes are enabled (including that
 catalog writes are not edit-scoped). Most hosts fold these into the agent's context, so the agent does not have to learn
 them by failing a call.
 
@@ -44,6 +48,11 @@ values without parsing it.
 | `play_list_one_time_product_offers` | read | mocked only | One-time product offers (discounted, pre-order, game reward) for one purchase option or one product; `offerIds` reads chosen ones |
 | `play_list_in_app_products` | read | mocked only | Managed products through the older `inappproducts` API, with status, default price, and titles |
 | `play_convert_region_prices` | read | mocked only | One price converted to every Play region using Google's exchange rates and pricing rules |
+| `play_get_orders` | read | mocked only | One or several orders (up to 100): state, line items, price, tax, developer revenue, buyer country, refund and cancellation history |
+| `play_get_product_purchase` | read | mocked only | A one-time product purchase by token: state, acknowledgement, consumption, quantities, test flag (v2, or the older v1 with `api: v1`) |
+| `play_get_subscription_purchase` | read | mocked only | A subscription purchase by token: state, items, expiry, auto-renewal, price and plan changes, cancellation, pause, and the `etag` |
+| `play_list_voided_purchases` | read | mocked only | Refunded, canceled, and charged-back purchases in a window of at most 30 days, with source and reason; pages with `pageToken` |
+| `play_get_external_transaction` | read | mocked only | A transaction reported from an alternative billing system: state, amounts before and after refunds, tax region |
 | `play_api_get` | read | mocked only | Any single `GET` on either API, Google's JSON verbatim, for reads no typed tool covers |
 | `play_update_rollout` | write | encoding only | Change the staged-rollout fraction |
 | `play_halt_rollout` | write | encoding only | Halt an in-progress rollout, keeping its fraction |
@@ -66,12 +75,17 @@ values without parsing it.
 | `play_manage_purchase_options` | write | mocked only | Activate, deactivate, or delete a one-time product's purchase options |
 | `play_manage_one_time_product_offer` | write | mocked only | Create or update, activate, deactivate, cancel, or delete one-time product offers |
 | `play_manage_in_app_product` | write | mocked only | Insert, patch, replace, or delete a managed product through the older `inappproducts` API |
+| `play_manage_order` | purchase write | mocked only | Refund an order (optionally revoking access), or answer a chargeback's refund review |
+| `play_manage_product_purchase` | purchase write | mocked only | Acknowledge or consume a one-time product purchase |
+| `play_manage_subscription_purchase` | purchase write | mocked only | Cancel, revoke (with refund), defer, or acknowledge a subscription purchase |
+| `play_manage_subscriber_plan` | purchase write | mocked only | Schedule or cancel a plan transition, or target or withdraw an offer, for one subscriber |
+| `play_manage_external_transaction` | purchase write | mocked only | Report an external transaction, or record its full or partial refund |
 
 ### Changes already in review
 
 Every write that commits an edit (all of the above except `play_reply_to_review`,
-`play_upload_data_safety_labels`, and the `play_manage_*` product catalog tools) takes two optional
-arguments:
+`play_upload_data_safety_labels`, and the `play_manage_*` product catalog and purchase tools) takes
+two optional arguments:
 
 - `changesInReviewBehavior`: Play's own default **cancels changes already in review** and
   resubmits them with yours, which could quietly restart a teammate's store-listing review. These
@@ -91,7 +105,7 @@ them is not safe. Vitals metric queries are `POST …:query`
 requests; they only read, but no `POST` is retried, so a transient failure there is reported
 rather than repeated. The same holds for the product catalog's read-only `POST`s
 (`pricing:convertRegionPrices` and the offer `batchGet`s): a transient failure is reported, not
-repeated.
+repeated. Every purchase, order, and external transaction write is a `POST` and is never retried.
 
 ### Android vitals
 
@@ -140,9 +154,9 @@ a *real* staged rollout is still unproven — it needs an app with a live rollou
 **mocked only** — `play_upload_and_release` end to end, `play_promote_release`,
 `play_resume_rollout`, `play_complete_rollout`, `play_reply_to_review`,
 `play_upload_data_safety_labels`, every store presence tool (listings, images, app details,
-testers, country availability), and every product catalog tool (subscriptions, base plans, offers,
-one-time products, purchase options, in-app products, price conversion) are proven only against
-mocked HTTP; the catalog tools' request shapes follow Google's published discovery document. So are every vitals tool and
+testers, country availability), every product catalog tool (subscriptions, base plans, offers,
+one-time products, purchase options, in-app products, price conversion), and every purchase,
+order, voided purchase, and external transaction tool are proven only against mocked HTTP; the catalog tools' request shapes follow Google's published discovery document. So are every vitals tool and
 `play_api_get`: their request shapes follow Google's published Reporting API discovery document,
 and the live suite has a read-only vitals check, but none has yet been run against a real
 account. The rollout and promotion
@@ -286,7 +300,69 @@ write.
 | `inappproducts.batchUpdate` | Not exposed; `update` covers each product. |
 | `inappproducts.batchDelete` | Not exposed; `delete` covers each product. |
 
-Purchases, orders, and refunds are not part of the catalog tools.
+Purchases, orders, and refunds are not part of the catalog tools; see the next section.
+
+### Purchases and orders
+
+Orders, purchases, voided purchases, and external transactions are **not edit-scoped**, and
+customers' purchase data and money are involved:
+
+- **Two switches.** The five purchase write tools need `GOOGLE_PLAY_ENABLE_WRITES=1` *and*
+  `GOOGLE_PLAY_ENABLE_PURCHASE_WRITES=1`. A call with either off is refused with a message naming
+  the variable that is off, before any request. The plugin's settings never set the second one.
+- **Confirmation.** Every purchase write also needs `confirm: true` (except a `defer` with
+  `validateOnly: true`, which changes nothing). The refusal names the action and the order or
+  purchase, with tokens and ids shortened to a prefix. The model sets this argument itself, so it
+  guards against slips, not misuse; the switches are the safeguard.
+- **One per call, never retried.** Each write addresses one order, purchase, or transaction, and
+  is a `POST` sent once.
+- **Personal data.** Reads return states, products, times, prices, and the buyer's country. They
+  leave out the buyer's postal code and state, the Subscribe with Google profile (email address,
+  names, profile id), obfuscated account ids, the cancellation survey's free text, developer
+  payloads, and the expired-purchase context; `play_get_subscription_purchase` lists which of
+  these were present. Purchase tokens are shortened in text; `structuredContent` carries the
+  token of the order or voided purchase it describes (for a follow-up lookup), and only a prefix
+  of a linked earlier purchase's token. See [Privacy](privacy.md).
+- **Logs and errors.** Purchase tokens, order ids, and external transaction ids are never logged
+  (the path segment after `tokens/`, `orders/`, and `externalTransactions/` is replaced, and query
+  strings are not logged). An error names one only by a short prefix, including when Google's
+  own error message repeats it.
+- Tokens, order ids, and transaction ids are percent-encoded as one path segment; empty, `.`,
+  `..`, and values containing `:` are refused. External transaction ids must be 1-63 characters
+  from `a-zA-Z0-9_-`, as Google requires.
+- `play_list_voided_purchases` accepts `startTime`/`endTime` as RFC 3339 or epoch milliseconds;
+  Google filters on when it recorded the void and looks back at most 30 days. `type: 1` adds
+  voided subscription purchases. It returns 100 per page by default (at most 1,000).
+- `play_manage_subscription_purchase` `defer` takes `deferDays` (sent as Google's duration in
+  seconds) and requires the subscription's `etag` from `play_get_subscription_purchase`.
+
+#### Coverage of Google's methods
+
+| Google method | Tool |
+|---|---|
+| `orders.get` | `play_get_orders` with one id |
+| `orders.batchget` | `play_get_orders` with several ids (at most 100 per call; Google allows 1,000) |
+| `orders.refund` | `play_manage_order` `refund` (`revoke` optional) |
+| `orders.reviewrefund` | `play_manage_order` `reviewRefund` with `body` |
+| `purchases.productsv2.getproductpurchasev2` | `play_get_product_purchase` (default, `api: v2`) |
+| `purchases.products.get` | `play_get_product_purchase` with `api: v1` and `productId`; only it reports promo-code and rewarded purchases (`purchaseType`) |
+| `purchases.products.acknowledge` | `play_manage_product_purchase` `acknowledge` |
+| `purchases.products.consume` | `play_manage_product_purchase` `consume` |
+| `purchases.subscriptionsv2.get` | `play_get_subscription_purchase` |
+| `purchases.subscriptionsv2.cancel` | `play_manage_subscription_purchase` `cancel` |
+| `purchases.subscriptionsv2.revoke` | `play_manage_subscription_purchase` `revoke` |
+| `purchases.subscriptionsv2.defer` | `play_manage_subscription_purchase` `defer` |
+| `purchases.subscriptionsv2.activateoffertargeting` | `play_manage_subscriber_plan` `activateOfferTargeting` |
+| `purchases.subscriptionsv2.deactivateoffertargeting` | `play_manage_subscriber_plan` `deactivateOfferTargeting` |
+| `purchases.subscriptionsv2.scheduleplantransition` | `play_manage_subscriber_plan` `schedulePlanTransition` |
+| `purchases.subscriptionsv2.cancelplantransition` | `play_manage_subscriber_plan` `cancelPlanTransition` |
+| `purchases.subscriptions.acknowledge` | `play_manage_subscription_purchase` `acknowledge` (the only acknowledgement method for subscriptions) |
+| `purchases.subscriptions.cancel` | Library only (`cancelLegacySubscriptionPurchase`). Deprecated in favour of `subscriptionsv2.cancel`, which the tool uses. |
+| `purchases.subscriptions.defer` | Library only (`deferLegacySubscriptionPurchase`). Deprecated in favour of `subscriptionsv2.defer`, which the tool uses. |
+| `purchases.voidedpurchases.list` | `play_list_voided_purchases` |
+| `externaltransactions.getexternaltransaction` | `play_get_external_transaction` |
+| `externaltransactions.createexternaltransaction` | `play_manage_external_transaction` `create` |
+| `externaltransactions.refundexternaltransaction` | `play_manage_external_transaction` `refund` |
 
 ### What the Play API cannot do
 
@@ -318,3 +394,6 @@ Play Developer Reporting API. An app or version with little usage may return no 
 - "Which subscription base plans are still drafts, and which have no offers?"
 - "What would 4.99 USD be in every region? Show Japan and Brazil."
 - "Deactivate the winter offer on premium_monthly's monthly base plan." (needs writes; applies immediately)
+- "What happened to order GPA.1234-5678-9012-34567, and was it refunded?"
+- "Which purchases were refunded or charged back in the last week, and why?"
+- "Refund order GPA.1234-5678-9012-34567 and revoke access." (needs both write switches; the agent should confirm first)

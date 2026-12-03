@@ -39,21 +39,21 @@ struct GooglePlayMCP {
         var log = Logger(label: "google-play-store-mcp")
         log.logLevel = .info
 
-        let writesEnabled = PlayTools.writesEnabled()
+        let capabilities = PlayTools.enabledCapabilities()
 
         // One client for the life of the process, so its OAuth2 token is reused across calls.
         let clients = CachedClientProvider(Self.makeClient)
 
         let server = await makeServer(
-            writesEnabled: writesEnabled,
+            capabilities: capabilities,
             defaultPackageName: PlayTools.defaultPackageName(),
             clientProvider: { try clients.client() }
         )
 
         let transport = StdioTransport(logger: log)
         try await server.start(transport: transport)
-        log.info(
-            "google-play-store-mcp ready on stdio (writes \(writesEnabled ? "enabled" : "disabled"))")
+        let switches = PlayTools.Capability.allCases.map { "\($0.rawValue) \(capabilities.contains($0) ? "on" : "off")" }
+        log.info("google-play-store-mcp ready on stdio (\(switches.joined(separator: ", ")))")
 
         // Blocks while the transport runs the stdio read loop, and returns once the client closes
         // it — so the process exits with its host instead of lingering.
@@ -65,8 +65,10 @@ struct GooglePlayMCP {
     /// The server answers both protocol eras: self-contained `2026-07-28` requests, and the
     /// `initialize` handshake of earlier revisions. `.strict` holds legacy clients to that
     /// handshake before ordinary requests.
+    ///
+    /// - Parameter capabilities: The switches that are on; see ``PlayTools/Capability``.
     static func makeServer(
-        writesEnabled: Bool,
+        capabilities: Set<PlayTools.Capability>,
         defaultPackageName: String? = nil,
         clientProvider: @escaping PlayTools.ClientProvider
     ) async -> Server {
@@ -74,13 +76,13 @@ struct GooglePlayMCP {
             name: "google-play-store-mcp",
             version: GooglePlayMCPVersion.current,
             title: "Google Play",
-            instructions: Self.instructions(writesEnabled: writesEnabled, defaultPackageName: defaultPackageName),
+            instructions: Self.instructions(capabilities: capabilities, defaultPackageName: defaultPackageName),
             capabilities: .init(tools: .init(listChanged: false)),
             configuration: .strict
         )
 
         await server.withMethodHandler(ListTools.self) { _ in
-            .init(tools: PlayTools.specs(writesEnabled: writesEnabled).map(\.tool))
+            .init(tools: PlayTools.specs(enabled: capabilities).map(\.tool))
         }
 
         await server.withMethodHandler(CallTool.self) { params in
@@ -88,7 +90,7 @@ struct GooglePlayMCP {
                 return try await PlayTools.call(
                     name: params.name,
                     arguments: params.arguments ?? [:],
-                    writesEnabled: writesEnabled,
+                    capabilities: capabilities,
                     defaultPackageName: defaultPackageName,
                     clientProvider: clientProvider
                 )
@@ -131,6 +133,26 @@ struct GooglePlayMCP {
     /// tools fit together, and the Play API constraints an agent would otherwise learn by failing
     /// a call.
     static func instructions(writesEnabled: Bool, defaultPackageName: String? = nil) -> String {
+        instructions(capabilities: PlayTools.capabilities(writesEnabled: writesEnabled), defaultPackageName: defaultPackageName)
+    }
+
+    /// The instructions for a server with `capabilities` on.
+    static func instructions(capabilities: Set<PlayTools.Capability>, defaultPackageName: String? = nil) -> String {
+        let writesEnabled = capabilities.contains(.writes)
+        let purchaseWrites =
+            writesEnabled && capabilities.contains(.purchaseWrites)
+            ? """
+            Purchase writes are ENABLED and move real money: play_manage_order, play_manage_product_purchase, \
+            play_manage_subscription_purchase, play_manage_subscriber_plan, and play_manage_external_transaction \
+            refund, revoke, cancel, defer, acknowledge, consume, or report at once, with no undo. Use them only \
+            on an explicit user request that names the order or purchase, one per call; read it first and pass \
+            confirm only after the user agrees to that exact action.
+            """
+            : """
+            Purchase, order, and refund writes are disabled; they need both GOOGLE_PLAY_ENABLE_WRITES and \
+            GOOGLE_PLAY_ENABLE_PURCHASE_WRITES. If the user asks for a refund or cancellation, say so rather \
+            than looking for a workaround.
+            """
         let writes =
             writesEnabled
             ? """
@@ -183,9 +205,14 @@ struct GooglePlayMCP {
             and play_list_in_app_products (the older inappproducts API) summarize; structuredContent has \
             every price. play_convert_region_prices converts one price to every region. Catalog calls \
             are not edit-scoped and open no edit.
+            Purchases: play_get_orders (one or several order ids), play_get_product_purchase and \
+            play_get_subscription_purchase (by purchase token), play_list_voided_purchases (refunds and \
+            chargebacks, at most 30 days back), and play_get_external_transaction. They return customer \
+            purchase data: look up only the orders or purchases the user names.
             play_api_get is a raw GET for reads no typed tool covers; prefer the typed tools.
             Data safety is write-only in the Play API; it cannot be read back or verified here.
             \(writes)
+            \(purchaseWrites)
             """
     }
 
@@ -193,8 +220,9 @@ struct GooglePlayMCP {
         google-play-store-mcp — MCP server for the Google Play Developer API
         (tracks, staged rollouts, uploaded bundles and APKs, user reviews, store listings
         and images, app details, track testers and countries, subscriptions, one-time
-        products, offers, and regional pricing) and the Play Developer
-        Reporting API (Android vitals: crash and ANR rates, error clusters).
+        products, offers, regional pricing, orders, purchases, voided purchases, and
+        external transactions) and the Play Developer Reporting API (Android vitals:
+        crash and ANR rates, error clusters).
 
         USAGE:
           google-play-store-mcp             Start the MCP server on stdio (default).
@@ -214,6 +242,12 @@ struct GooglePlayMCP {
         staged rollout, reply to reviews, upload Data safety labels, change store listings,
         listing images, app details, and track testers).
         Unset, every advertised tool is read-only.
+
+        Optional: GOOGLE_PLAY_ENABLE_PURCHASE_WRITES=1, together with
+        GOOGLE_PLAY_ENABLE_WRITES=1, also advertises the purchase write tools (refund
+        orders, revoke, cancel, or defer subscriptions, acknowledge or consume purchases,
+        change subscribers' plans and offers, report external transactions). Neither
+        switch alone enables them.
         """
 }
 
