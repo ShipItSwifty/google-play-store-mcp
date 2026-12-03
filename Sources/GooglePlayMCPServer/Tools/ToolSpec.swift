@@ -1,7 +1,7 @@
 import Foundation
 import GoogleAuthKit
 import GooglePlayKit
-import MCP
+import GooglePlayMCPSDK
 
 extension Tool.Content {
     /// A plain text content block.
@@ -248,6 +248,8 @@ struct ToolSpec: Sendable {
     typealias Handler = @Sendable (ToolArguments, PlayTools.ClientProvider) async throws -> CallTool.Result
 
     let name: String
+    /// The human-readable name hosts show in place of ``name``.
+    let title: String
     let description: String
     let arguments: [ToolArgument]
     /// Whether the tool only reads. Advertised to the host as `readOnlyHint`, which is what lets
@@ -259,14 +261,23 @@ struct ToolSpec: Sendable {
         name: String,
         description: String,
         arguments: [ToolArgument] = [],
+        title: String? = nil,
         isReadOnly: Bool = true,
         handler: @escaping Handler
     ) {
         self.name = name
+        self.title = title ?? Self.derivedTitle(from: name)
         self.description = description
         self.arguments = arguments
         self.isReadOnly = isReadOnly
         self.handler = handler
+    }
+
+    /// A title built from the tool name: `play_list_apks` reads as "List APKs".
+    static func derivedTitle(from name: String) -> String {
+        let labels = ["apks": "APKs", "and": "and", "to": "to"]
+        let words = name.split(separator: "_").drop { $0 == "play" }
+        return words.map { labels[String($0)] ?? $0.capitalized }.joined(separator: " ")
     }
 
     /// The MCP tool advertised to the host, with its schema generated from ``arguments``.
@@ -287,9 +298,11 @@ struct ToolSpec: Sendable {
 
         return Tool(
             name: name,
+            title: title,
             description: description,
             inputSchema: .object(schema),
             annotations: .init(
+                title: title,
                 readOnlyHint: isReadOnly,
                 destructiveHint: !isReadOnly,
                 idempotentHint: isReadOnly,

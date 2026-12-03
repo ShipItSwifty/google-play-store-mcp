@@ -1,7 +1,7 @@
 import Foundation
 import GoogleAuthKit
 import GooglePlayKit
-import MCP
+import GooglePlayMCPSDK
 import Synchronization
 import Testing
 
@@ -55,7 +55,7 @@ final class ToolMockURLProtocol: URLProtocol, @unchecked Sendable {
 }
 
 /// A client provider backed by a mocked session, so a tool handler can be driven end to end.
-private func stubClientProvider(
+func stubClientProvider(
     handler: @escaping ToolMockURLProtocol.Handler
 ) -> PlayTools.ClientProvider {
     let sessionID = UUID().uuidString

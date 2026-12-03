@@ -1,8 +1,8 @@
 import Foundation
 import GoogleAuthKit
 import GooglePlayKit
+import GooglePlayMCPSDK
 import Logging
-import MCP
 
 #if canImport(FoundationNetworking)
 import FoundationNetworking
@@ -40,16 +40,43 @@ struct GooglePlayMCP {
         log.logLevel = .info
 
         let writesEnabled = PlayTools.writesEnabled()
-        let defaultPackageName = PlayTools.defaultPackageName()
 
         // One client for the life of the process, so its OAuth2 token is reused across calls.
         let clients = CachedClientProvider(Self.makeClient)
 
+        let server = await makeServer(
+            writesEnabled: writesEnabled,
+            defaultPackageName: PlayTools.defaultPackageName(),
+            clientProvider: { try clients.client() }
+        )
+
+        let transport = StdioTransport(logger: log)
+        try await server.start(transport: transport)
+        log.info(
+            "google-play-store-mcp ready on stdio (writes \(writesEnabled ? "enabled" : "disabled"))")
+
+        // Blocks while the transport runs the stdio read loop, and returns once the client closes
+        // it — so the process exits with its host instead of lingering.
+        await server.waitUntilCompleted()
+    }
+
+    /// Shared registration for the executable and the wire-protocol checks.
+    ///
+    /// The server answers both protocol eras: self-contained `2026-07-28` requests, and the
+    /// `initialize` handshake of earlier revisions. `.strict` holds legacy clients to that
+    /// handshake before ordinary requests.
+    static func makeServer(
+        writesEnabled: Bool,
+        defaultPackageName: String? = nil,
+        clientProvider: @escaping PlayTools.ClientProvider
+    ) async -> Server {
         let server = Server(
             name: "google-play-store-mcp",
             version: GooglePlayMCPVersion.current,
+            title: "Google Play",
             instructions: Self.instructions(writesEnabled: writesEnabled, defaultPackageName: defaultPackageName),
-            capabilities: .init(tools: .init(listChanged: false))
+            capabilities: .init(tools: .init(listChanged: false)),
+            configuration: .strict
         )
 
         await server.withMethodHandler(ListTools.self) { _ in
@@ -63,23 +90,22 @@ struct GooglePlayMCP {
                     arguments: params.arguments ?? [:],
                     writesEnabled: writesEnabled,
                     defaultPackageName: defaultPackageName,
-                    clientProvider: { try clients.client() }
+                    clientProvider: clientProvider
                 )
+            } catch is CancellationError {
+                // A cancelled call gets no result; reporting it as a tool error would answer a
+                // request the client has already abandoned.
+                throw CancellationError()
             } catch let error as GoogleAPIError {
+                try Task.checkCancellation()
                 return .init(content: [.plainText("Google Play error: \(error.localizedDescription)")], isError: true)
             } catch {
+                try Task.checkCancellation()
                 return .init(content: [.plainText("Error: \(error.localizedDescription)")], isError: true)
             }
         }
 
-        let transport = CapabilityCompatibleTransport(StdioTransport(logger: log), logger: log)
-        try await server.start(transport: transport)
-        log.info(
-            "google-play-store-mcp ready on stdio (writes \(writesEnabled ? "enabled" : "disabled"))")
-
-        // Blocks while the transport runs the stdio read loop, and returns once the client closes
-        // it — so the process exits with its host instead of lingering.
-        await server.waitUntilCompleted()
+        return server
     }
 
     /// Builds an authenticated client from the environment.
@@ -100,9 +126,10 @@ struct GooglePlayMCP {
         return GooglePlayClient(credentials: credentials)
     }
 
-    /// Guidance sent to the host in the `initialize` response, which most hosts fold into the
-    /// agent's context. It carries what the tool descriptions cannot: how the tools fit together,
-    /// and the Play API constraints an agent would otherwise learn by failing a call.
+    /// Guidance sent to the host in the `initialize` and `server/discover` responses, which most
+    /// hosts fold into the agent's context. It carries what the tool descriptions cannot: how the
+    /// tools fit together, and the Play API constraints an agent would otherwise learn by failing
+    /// a call.
     static func instructions(writesEnabled: Bool, defaultPackageName: String? = nil) -> String {
         let writes =
             writesEnabled

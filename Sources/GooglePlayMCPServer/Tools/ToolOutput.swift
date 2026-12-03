@@ -1,5 +1,5 @@
 import GooglePlayKit
-import MCP
+import GooglePlayMCPSDK
 
 extension CallTool.Result {
     /// A result carrying readable text for the model and the same data as `structuredContent`.
