@@ -39,21 +39,20 @@ struct GooglePlayMCP {
         var log = Logger(label: "google-play-store-mcp")
         log.logLevel = .info
 
-        let capabilities = PlayTools.enabledCapabilities()
+        let writesEnabled = PlayTools.writesEnabled()
 
         // One client for the life of the process, so its OAuth2 token is reused across calls.
         let clients = CachedClientProvider(Self.makeClient)
 
         let server = await makeServer(
-            capabilities: capabilities,
+            writesEnabled: writesEnabled,
             defaultPackageName: PlayTools.defaultPackageName(),
             clientProvider: { try clients.client() }
         )
 
         let transport = StdioTransport(logger: log)
         try await server.start(transport: transport)
-        let switches = PlayTools.Capability.allCases.map { "\($0.rawValue) \(capabilities.contains($0) ? "on" : "off")" }
-        log.info("google-play-store-mcp ready on stdio (\(switches.joined(separator: ", ")))")
+        log.info("google-play-store-mcp ready on stdio (writes \(writesEnabled ? "enabled" : "disabled"))")
 
         // Blocks while the transport runs the stdio read loop, and returns once the client closes
         // it — so the process exits with its host instead of lingering.
@@ -65,10 +64,8 @@ struct GooglePlayMCP {
     /// The server answers both protocol eras: self-contained `2026-07-28` requests, and the
     /// `initialize` handshake of earlier revisions. `.strict` holds legacy clients to that
     /// handshake before ordinary requests.
-    ///
-    /// - Parameter capabilities: The switches that are on; see ``PlayTools/Capability``.
     static func makeServer(
-        capabilities: Set<PlayTools.Capability>,
+        writesEnabled: Bool,
         defaultPackageName: String? = nil,
         clientProvider: @escaping PlayTools.ClientProvider
     ) async -> Server {
@@ -76,13 +73,13 @@ struct GooglePlayMCP {
             name: "google-play-store-mcp",
             version: GooglePlayMCPVersion.current,
             title: "Google Play",
-            instructions: Self.instructions(capabilities: capabilities, defaultPackageName: defaultPackageName),
+            instructions: Self.instructions(writesEnabled: writesEnabled, defaultPackageName: defaultPackageName),
             capabilities: .init(tools: .init(listChanged: false)),
             configuration: .strict
         )
 
         await server.withMethodHandler(ListTools.self) { _ in
-            .init(tools: PlayTools.specs(enabled: capabilities).map(\.tool))
+            .init(tools: PlayTools.specs(writesEnabled: writesEnabled).map(\.tool))
         }
 
         await server.withMethodHandler(CallTool.self) { params in
@@ -90,7 +87,7 @@ struct GooglePlayMCP {
                 return try await PlayTools.call(
                     name: params.name,
                     arguments: params.arguments ?? [:],
-                    capabilities: capabilities,
+                    writesEnabled: writesEnabled,
                     defaultPackageName: defaultPackageName,
                     clientProvider: clientProvider
                 )
@@ -133,40 +130,6 @@ struct GooglePlayMCP {
     /// tools fit together, and the Play API constraints an agent would otherwise learn by failing
     /// a call.
     static func instructions(writesEnabled: Bool, defaultPackageName: String? = nil) -> String {
-        instructions(capabilities: PlayTools.capabilities(writesEnabled: writesEnabled), defaultPackageName: defaultPackageName)
-    }
-
-    /// The instructions for a server with `capabilities` on.
-    static func instructions(capabilities: Set<PlayTools.Capability>, defaultPackageName: String? = nil) -> String {
-        let writesEnabled = capabilities.contains(.writes)
-        let purchaseWrites =
-            writesEnabled && capabilities.contains(.purchaseWrites)
-            ? """
-            Purchase writes are ENABLED and move real money: play_manage_order, play_manage_product_purchase, \
-            play_manage_subscription_purchase, play_manage_subscriber_plan, and play_manage_external_transaction \
-            refund, revoke, cancel, defer, acknowledge, consume, or report at once, with no undo. Use them only \
-            on an explicit user request that names the order or purchase, one per call; read it first and pass \
-            confirm only after the user agrees to that exact action.
-            """
-            : """
-            Purchase, order, and refund writes are disabled; they need both GOOGLE_PLAY_ENABLE_WRITES and \
-            GOOGLE_PLAY_ENABLE_PURCHASE_WRITES. If the user asks for a refund or cancellation, say so rather \
-            than looking for a workaround.
-            """
-        let accountAdmin =
-            writesEnabled && capabilities.contains(.accountAdmin)
-            ? """
-            Account administration is ENABLED and decides who can reach the Play Console and ship: \
-            play_manage_user (invite, change, remove users), play_manage_user_grant (per-app permissions), and \
-            play_manage_app_signing (self-hosted Cloud KMS signing keys only) apply at once, with no undo. Act only \
-            when the user explicitly asks and names the person or app; read play_list_users first, pass confirm \
-            only after the user agrees to that exact change, and never remove or demote the service account this \
-            server runs as.
-            """
-            : """
-            User, permission, and app signing changes are disabled; they need both GOOGLE_PLAY_ENABLE_WRITES and \
-            GOOGLE_PLAY_ENABLE_ACCOUNT_ADMIN. If the user asks for one, say so rather than looking for a workaround.
-            """
         let writes =
             writesEnabled
             ? """
@@ -192,6 +155,18 @@ struct GooglePlayMCP {
             play_upload_internal_sharing_artifact returns a link anyone holding it can install from. \
             play_manage_app_recovery deploy, cancel, and addTargeting reach users' devices at once: pass \
             confirm only after the user agrees. play_download_apk writes an APK to a local path the user names.
+            Purchase writes move real money: play_manage_order, play_manage_product_purchase, \
+            play_manage_subscription_purchase, play_manage_subscriber_plan, and play_manage_external_transaction \
+            refund, revoke, cancel, defer, acknowledge, consume, or report at once, with no undo. Use them only \
+            on an explicit user request that names the order or purchase, one per call; read it first and pass \
+            confirm only after the user agrees to that exact action.
+            Account administration decides who can reach the Play Console and ship: play_manage_user (invite, \
+            change, remove users), play_manage_user_grant (per-app permissions), and play_manage_app_signing \
+            (self-hosted Cloud KMS signing keys only) apply at once, with no undo. Act only when the user \
+            explicitly asks and names the person or app; read play_list_users first, pass confirm only after the \
+            user agrees to that exact change, and never remove or demote the service account this server runs as.
+            Google refuses any write the service account's Play Console permissions do not cover; say so rather \
+            than looking for a workaround.
             """
             : """
             Write tools are disabled (GOOGLE_PLAY_ENABLE_WRITES is unset), so every tool is read-only. \
@@ -248,8 +223,6 @@ struct GooglePlayMCP {
             play_api_get is a raw GET for reads no typed tool covers; prefer the typed tools.
             Data safety is write-only in the Play API; it cannot be read back or verified here.
             \(writes)
-            \(purchaseWrites)
-            \(accountAdmin)
             """
     }
 
@@ -275,23 +248,14 @@ struct GooglePlayMCP {
         Optional: GOOGLE_PLAY_PACKAGE_NAME sets the package used when a tool call omits
         packageName. An explicit packageName argument always wins.
 
-        Optional: GOOGLE_PLAY_ENABLE_WRITES=1 additionally advertises the write tools
+        Optional: GOOGLE_PLAY_ENABLE_WRITES=1 additionally advertises every write tool
         (upload and release, promote between tracks, update, halt, resume, or complete a
         staged rollout, reply to reviews, upload Data safety labels, change store listings,
-        listing images, app details, and track testers).
-        Unset, every advertised tool is read-only.
-
-        Optional: GOOGLE_PLAY_ENABLE_PURCHASE_WRITES=1, together with
-        GOOGLE_PLAY_ENABLE_WRITES=1, also advertises the purchase write tools (refund
-        orders, revoke, cancel, or defer subscriptions, acknowledge or consume purchases,
-        change subscribers' plans and offers, report external transactions). Neither
-        switch alone enables them.
-
-        Optional: GOOGLE_PLAY_ENABLE_ACCOUNT_ADMIN=1, together with
-        GOOGLE_PLAY_ENABLE_WRITES=1, also advertises the account administration tools
-        (invite, change, or remove developer account users, change their per-app
-        permissions, enroll an app or rotate its key with a self-hosted Cloud KMS
-        signing key). Neither switch alone enables them.
+        listing images, app details, and track testers, manage release artifacts, the
+        product catalog, purchases, orders, and refunds, developer account users and their
+        permissions, and app signing keys, and download APKs to a local path).
+        Unset, every advertised tool is read-only. What a write may change is limited by
+        the permissions the service account holds in the Play Console.
         """
 }
 

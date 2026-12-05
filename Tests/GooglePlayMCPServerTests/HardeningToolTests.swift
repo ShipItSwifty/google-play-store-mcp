@@ -28,14 +28,12 @@ private func arguments(_ json: String) throws -> ToolArguments {
     ToolArguments(try JSONDecoder().decode([String: Value].self, from: Data(json.utf8)))
 }
 
-private let everySwitch: Set<PlayTools.Capability> = Set(PlayTools.Capability.allCases)
-
 /// The message of the error a call throws, or `nil` if it succeeds.
 private func failure(
     _ name: String, _ arguments: [String: Value], provider: @escaping PlayTools.ClientProvider
 ) async -> String? {
     do {
-        _ = try await PlayTools.call(name: name, arguments: arguments, capabilities: everySwitch, clientProvider: provider)
+        _ = try await PlayTools.call(name: name, arguments: arguments, writesEnabled: true, clientProvider: provider)
         return nil
     } catch {
         return error.localizedDescription
@@ -171,7 +169,7 @@ struct PackageNameValidationTests {
                 "developerId": "1234567890", "email": "user@example.com", "action": "revoke",
                 "packageName": "4975000000000000001", "confirm": true,
             ],
-            capabilities: everySwitch, clientProvider: provider)
+            writesEnabled: true, clientProvider: provider)
         #expect(try text(of: result).contains("4975000000000000001"))
         #expect(paths.withLock { $0 } == ["/androidpublisher/v3/developers/1234567890/users/user@example.com/grants/4975000000000000001"])
     }
@@ -294,7 +292,7 @@ struct DeleteNotFoundOnRetryToolTests {
     @Test("a 503 then a 404 does not claim a deletion, in text or structured content")
     func cautiousAfterRetry() async throws {
         let result = try await PlayTools.call(
-            name: "play_manage_subscription", arguments: deleteSubscription, capabilities: everySwitch,
+            name: "play_manage_subscription", arguments: deleteSubscription, writesEnabled: true,
             clientProvider: provider(deleteStatuses: [503, 404]))
         let output = try text(of: result)
         #expect(!output.contains("Deleted subscription"))
@@ -306,7 +304,7 @@ struct DeleteNotFoundOnRetryToolTests {
     @Test("a clean 2xx reports the ordinary deletion")
     func ordinaryDeletion() async throws {
         let result = try await PlayTools.call(
-            name: "play_manage_subscription", arguments: deleteSubscription, capabilities: everySwitch,
+            name: "play_manage_subscription", arguments: deleteSubscription, writesEnabled: true,
             clientProvider: provider(deleteStatuses: [204]))
         #expect(try text(of: result).contains("Deleted subscription premium of com.example.app."))
         #expect(try structured(ToolOutput.CatalogWrite.self, of: result).deleteOutcome == .deleted)
@@ -323,7 +321,7 @@ struct DeleteNotFoundOnRetryToolTests {
         let result = try await PlayTools.call(
             name: "play_manage_user",
             arguments: ["developerId": "1234567890", "email": "user@example.com", "action": "remove", "confirm": true],
-            capabilities: everySwitch, clientProvider: provider(deleteStatuses: [503, 404]))
+            writesEnabled: true, clientProvider: provider(deleteStatuses: [503, 404]))
         #expect(try text(of: result).contains("was not found on a retry after a transient error"))
         #expect(!(try text(of: result).contains("Removed user@example.com")))
         #expect(try structured(ToolOutput.AccountWrite.self, of: result).deleteOutcome == .notFoundOnRetry)
@@ -334,7 +332,7 @@ struct DeleteNotFoundOnRetryToolTests {
         let result = try await PlayTools.call(
             name: "play_delete_listings",
             arguments: ["packageName": "com.example.app", "languages": .array([.string("fr-FR"), .string("de-DE")])],
-            capabilities: everySwitch, clientProvider: provider(deleteStatuses: [204, 503, 404]))
+            writesEnabled: true, clientProvider: provider(deleteStatuses: [204, 503, 404]))
         #expect(try text(of: result).contains("The store listing of de-DE was not found on a retry"))
         #expect(try structured(ToolOutput.ListingsDeletion.self, of: result).notFoundOnRetry == ["de-DE"])
     }
@@ -347,7 +345,7 @@ struct DeleteNotFoundOnRetryToolTests {
                 "packageName": "com.example.app", "language": "en-US", "imageType": "phoneScreenshots",
                 "imageIds": .array([.string("img-1"), .string("img-2")]),
             ],
-            capabilities: everySwitch, clientProvider: provider(deleteStatuses: [503, 404, 204]))
+            writesEnabled: true, clientProvider: provider(deleteStatuses: [503, 404, 204]))
         #expect(try text(of: result).contains("Image img-1 was not found on a retry"))
         #expect(try structured(ToolOutput.ImagesDeletion.self, of: result).notFoundOnRetry == ["img-1"])
     }
@@ -356,12 +354,14 @@ struct DeleteNotFoundOnRetryToolTests {
 @Suite("Tool declarations")
 struct ToolDeclarationTests {
 
-    @Test("every non-read-only tool needs the write switch, and the default catalog has none")
+    @Test("every non-read-only tool is advertised only with the write switch, and the default catalog has none")
     func everyWriteIsGated() {
+        let readOnlyCatalog = Set(PlayTools.specs(writesEnabled: false).map(\.name))
+        let fullCatalog = Set(PlayTools.specs(writesEnabled: true).map(\.name))
         for spec in PlayTools.allSpecs where !spec.isReadOnly {
-            #expect(spec.requiredCapabilities.contains(.writes), "\(spec.name) is a write without the write switch")
+            #expect(!readOnlyCatalog.contains(spec.name), "\(spec.name) is a write advertised without the write switch")
+            #expect(fullCatalog.contains(spec.name), "\(spec.name) is missing with the write switch on")
         }
-        let advertised = PlayTools.specs(enabled: [])
-        #expect(advertised.allSatisfy { $0.isReadOnly })
+        #expect(PlayTools.specs(writesEnabled: false).allSatisfy { $0.isReadOnly })
     }
 }

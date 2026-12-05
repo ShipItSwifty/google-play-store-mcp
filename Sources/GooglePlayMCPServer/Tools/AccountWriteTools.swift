@@ -6,17 +6,18 @@ import GooglePlayMCPSDK
 /// Write tools over developer account users, their per-app grants, and app signing keys.
 ///
 /// These decide who can reach the Play Console and who can ship an app, and a mistake can lock
-/// people out of the account, so they need a switch of their own, ``Capability/accountAdmin``, on
-/// top of the write switch. Each call also needs `confirm: true`, refused with a message naming
-/// the person or app and the exact change; the model fills that in itself, so it is a check
-/// against slips, not the safeguard. None is edit-scoped: a change applies when Google accepts it.
+/// people out of the account. Like every write tool they need `GOOGLE_PLAY_ENABLE_WRITES`, and
+/// Google accepts them only when the service account holds the matching Play Console permission.
+/// Each call also needs `confirm: true`, refused with a message naming the person or app and the
+/// exact change; the model fills that in itself, so it is a check against slips, not the
+/// safeguard. None is edit-scoped: a change applies when Google accepts it.
 extension PlayTools {
 
     /// Said in every account administration write result.
     static let accountChangeApplied = "Applied immediately: account changes are not edit-scoped, so there is nothing to commit."
 
     /// Put in every account administration write tool's description.
-    static let accountAdminRequestOnly = """
+    static let accountChangeRequestOnly = """
         Use only when the user explicitly asks for this change to a person or app they name; never \
         on your own initiative. Read play_list_users first. Removing or demoting the service account \
         this server runs as, or the last admin, can lock everyone out of these tools.
@@ -42,7 +43,7 @@ extension PlayTools {
                 replaces the account-wide permission list (clearDeveloperAccountPermissions empties it) \
                 and sets or removes the expiry. remove (users.delete) takes away every permission the \
                 user holds, account-wide and on every app, at once. CAN_MANAGE_PERMISSIONS_GLOBAL is \
-                admin: it can manage every user. \(accountAdminRequestOnly)
+                admin: it can manage every user. \(accountChangeRequestOnly)
                 """,
             arguments: [
                 developerIdArgument,
@@ -60,8 +61,7 @@ extension PlayTools {
                 .boolean("removeExpiration", "For update: make the user's access stop expiring."),
                 accountConfirmArgument,
             ],
-            isReadOnly: false,
-            requires: [.accountAdmin]
+            isReadOnly: false
         ) { arguments, client in
             let developerId = try developerId(arguments)
             let action = try requiredAction(arguments, ["invite", "update", "remove"])
@@ -161,7 +161,7 @@ extension PlayTools {
                 (grants.patch) replaces that app's permission list; revoke (grants.delete) removes \
                 all of their access to that app. Account-wide permissions are changed with \
                 play_manage_user. CAN_MANAGE_PERMISSIONS is admin on the app. For a draft app, pass \
-                its app id as packageName. \(accountAdminRequestOnly)
+                its app id as packageName. \(accountChangeRequestOnly)
                 """,
             arguments: [
                 developerIdArgument,
@@ -177,8 +177,7 @@ extension PlayTools {
                     allowedValues: grantableAppPermissionNames),
                 accountConfirmArgument,
             ],
-            isReadOnly: false,
-            requires: [.accountAdmin]
+            isReadOnly: false
         ) { arguments, client in
             let developerId = try developerId(arguments)
             let action = try requiredAction(arguments, ["grant", "update", "revoke"])
@@ -242,7 +241,7 @@ extension PlayTools {
                 enrollment existingApp enrolls an existing app; newApp changes the key of an app never \
                 published to open testing or production and needs the key's certificatePath. Rotation \
                 needs the new key's certificatePath, the lineagePath that apksigner rotate wrote, and a \
-                keyRotationReason. An enrollment or rotation cannot be undone through this server. \(accountAdminRequestOnly)
+                keyRotationReason. An enrollment or rotation cannot be undone through this server. \(accountChangeRequestOnly)
                 """,
             arguments: [
                 packageArgument,
@@ -267,8 +266,7 @@ extension PlayTools {
                     allowedValues: GooglePlayKeyRotationReason.allCases.map(\.rawValue)),
                 accountConfirmArgument,
             ],
-            isReadOnly: false,
-            requires: [.accountAdmin]
+            isReadOnly: false
         ) { arguments, client in
             let packageName = try arguments.packageName()
             let action = try requiredAction(arguments, ["enrollApp", "rotateAppSigningKey"])

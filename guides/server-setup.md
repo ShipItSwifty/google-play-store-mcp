@@ -61,11 +61,13 @@ Console account. You do this once per developer account.
 **The service account's permissions decide what an agent can do.** Google enforces them on every
 call, so a tool the account lacks the permission for fails with `403 PERMISSION_DENIED` whatever
 this server's settings are. Grant only what you want an agent to be able to do: an account with
-the release permissions alone cannot edit a listing or a price, and one without **Manage store
-presence** cannot change the product catalog. `GOOGLE_PLAY_ENABLE_WRITES` turns on the release,
-store presence, and product catalog write tools together, and catalog changes (products,
-subscriptions, offers, prices) have no draft step: they apply at once. The switch says whether
-this server offers write tools at all; the narrow grant is what limits them.
+the release permissions alone cannot edit a listing or a price, one without **Manage store
+presence** cannot change the product catalog, and the purchase and account administration tools
+need the permissions listed for them above. `GOOGLE_PLAY_ENABLE_WRITES` turns on every write tool
+together: releases, store presence, the product catalog, purchases and orders, and account
+administration. Catalog changes (products, subscriptions, offers, prices), purchase writes, and
+account changes have no draft step: they apply at once. The switch says whether this server offers
+write tools at all; the narrow grant is what limits them.
 
 New permissions can take a while (sometimes hours) to start working. A `403 PERMISSION_DENIED`
 right after inviting the account is usually that delay, not a misconfiguration.
@@ -98,9 +100,7 @@ Optional:
 | Variable | Meaning |
 |---|---|
 | `GOOGLE_PLAY_PACKAGE_NAME` | Package used when a tool call omits `packageName`, so a single-app setup never has to be asked for it. An explicit argument always wins. A value that is not a package name such as `com.example.app` is never used: a call that relies on it fails, naming the variable. |
-| `GOOGLE_PLAY_ENABLE_WRITES` | `1` advertises the write tools (see [Tools](tools.md)). |
-| `GOOGLE_PLAY_ENABLE_PURCHASE_WRITES` | `1`, together with `GOOGLE_PLAY_ENABLE_WRITES=1`, also advertises the purchase write tools: refunds, subscription cancellation, revocation, and deferral, acknowledging and consuming purchases, subscriber plan and offer changes, and external transactions. On its own it enables nothing. Neither the installer nor the plugin sets it; add it to the server's `env` by hand. |
-| `GOOGLE_PLAY_ENABLE_ACCOUNT_ADMIN` | `1`, together with `GOOGLE_PLAY_ENABLE_WRITES=1`, also advertises the account administration tools: inviting, changing, and removing developer account users, changing their per-app permissions, and enrolling an app in or rotating a self-hosted Cloud KMS app signing key. These can lock people out of the account or change who can ship an app. On its own it enables nothing, and the purchase switch neither enables nor is needed for it. Neither the installer nor the plugin sets it; add it to the server's `env` by hand. |
+| `GOOGLE_PLAY_ENABLE_WRITES` | `1` advertises every write tool (see [Tools](tools.md)), including refunds and other purchase writes and changes to developer account users, their permissions, and app signing keys. Unset, every advertised tool is read-only. What a write can change is limited by the service account's permissions (see [Service account setup](#service-account-setup)). |
 
 The service account needs Play Developer API access to the app, granted in the Play Console under
 **Users and permissions**. Credentials are resolved on the first tool call, so a credential problem
@@ -152,11 +152,11 @@ uses TOML in `~/.codex/config.toml` under `[mcp_servers.google-play-store]`):
 }
 ```
 
-Add `"GOOGLE_PLAY_ENABLE_WRITES": "1"` to that `env` block to enable the write tools. To also
-allow refunds and other purchase writes, add `"GOOGLE_PLAY_ENABLE_PURCHASE_WRITES": "1"` as well;
-they move customers' money and cannot be undone. To allow user, permission, and app signing
-changes, add `"GOOGLE_PLAY_ENABLE_ACCOUNT_ADMIN": "1"` (with the write switch); they apply at once
-and can lock people out of the developer account.
+Add `"GOOGLE_PLAY_ENABLE_WRITES": "1"` to that `env` block to enable the write tools. That
+includes refunds and other purchase writes, which move customers' money and cannot be undone, and
+user, permission, and app signing changes, which apply at once and can lock people out of the
+developer account; grant the service account only the permissions for the writes you want an
+agent to make.
 
 | Client | Config file |
 |---|---|
@@ -184,7 +184,9 @@ MCP server and adds three skills that tell the agent how to combine the tools:
 Install `google-play-store-mcp` on your `PATH` before enabling the plugin (on macOS,
 `brew install shipitswifty/tap/google-play-store-mcp`). The plugin's bundled launcher starts
 that executable. Claude Code prompts for a service account key file, an optional default
-package, and whether to enable writes. The plugin supplies those values explicitly and clears
+package, and whether to enable writes (**Enable writes** turns on every write tool, from releases
+and rollouts to refunds and account users; the service account's Play Console permissions still
+limit what Google accepts). The plugin supplies those values explicitly and clears
 the other credential variables, so an inherited shell key cannot override the selected file.
 Writes default to disabled even if your shell enables them.
 
@@ -211,7 +213,7 @@ same format (for example, Codex under `~/.codex/skills`) can use them as-is.
 | `404` on an app | Wrong `packageName`, or the app has never had a build uploaded in the Play Console. |
 | `403` from a vitals tool, naming the Play Developer Reporting API | Enable the Google Play Developer Reporting API in the key's Cloud project, and grant the service account **View app information** for the app in Play Console. New grants can take hours. |
 | A vitals tool reports no data | Vitals lag a day or two, and an app or version with little usage may have no rows. Try more `days`, or drop `versionCode`. |
-| `Tool '…' modifies Play Store state and is disabled` | Writes are off. Set `GOOGLE_PLAY_ENABLE_WRITES=1` in the server's `env`, or re-run the installer with `--writes`. For a purchase write tool the message also names `GOOGLE_PLAY_ENABLE_PURCHASE_WRITES`, and for an account administration tool `GOOGLE_PLAY_ENABLE_ACCOUNT_ADMIN`; both must be set by hand. |
+| `Tool '…' modifies Play Store state and is disabled` | Writes are off. Set `GOOGLE_PLAY_ENABLE_WRITES=1` in the server's `env`, or re-run the installer with `--writes`. |
 | `developerId '…' must be the account's numeric id` | Pass the number after `/developers/` in a Play Console URL, not the developer name. |
 | `userFraction must be greater than 0 and less than 1` | `1.0` is not a full rollout on Play. Use `play_complete_rollout`. |
 | A write fails because changes are already in review | The write tools default to `changesInReviewBehavior: errorIfInReview` so they never cancel someone else's submission. Wait for the review, or pass `cancelInReviewAndSubmit` once the user agrees to cancel it. |

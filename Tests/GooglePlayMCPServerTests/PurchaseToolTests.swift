@@ -181,12 +181,12 @@ private func purchaseProvider(
 
 private func call(
     _ name: String, _ arguments: [String: Value],
-    capabilities: Set<PlayTools.Capability> = [.writes, .purchaseWrites],
+    writesEnabled: Bool = true,
     provider: @escaping PlayTools.ClientProvider
 ) async throws -> CallTool.Result {
     var all = arguments
     all["packageName"] = .string("com.example.app")
-    return try await PlayTools.call(name: name, arguments: all, capabilities: capabilities, clientProvider: provider)
+    return try await PlayTools.call(name: name, arguments: all, writesEnabled: writesEnabled, clientProvider: provider)
 }
 
 /// The message of the error a call throws, or `nil` if it succeeds.
@@ -245,8 +245,6 @@ private let validWrites: [(String, [String: Value])] = [
     ),
 ]
 
-private let combinations: [Set<PlayTools.Capability>] = [[], [.writes], [.purchaseWrites], [.writes, .purchaseWrites]]
-
 @Suite("Purchase tool gate", .serialized)
 struct PurchaseToolGateTests {
 
@@ -260,41 +258,30 @@ struct PurchaseToolGateTests {
         "play_get_external_transaction",
     ]
 
-    @Test("purchase write tools need both switches, and every other tool behaves as before", arguments: combinations)
-    func advertised(capabilities: Set<PlayTools.Capability>) {
-        let names = Set(PlayTools.specs(enabled: capabilities).map(\.name))
-        let open = capabilities.contains(.writes) && capabilities.contains(.purchaseWrites)
+    @Test("purchase write tools are advertised exactly when writes are on; purchase reads always", arguments: [false, true])
+    func advertised(writesEnabled: Bool) {
+        let names = Set(PlayTools.specs(writesEnabled: writesEnabled).map(\.name))
         for tool in Self.writeTools {
-            #expect(names.contains(tool) == open, "\(tool) with \(capabilities)")
+            #expect(names.contains(tool) == writesEnabled, "\(tool) with writes \(writesEnabled)")
         }
         for tool in Self.readTools {
-            #expect(names.contains(tool), "\(tool) with \(capabilities)")
+            #expect(names.contains(tool), "\(tool) with writes \(writesEnabled)")
         }
-        let ordinaryWrites = PlayTools.writeSpecs.filter { $0.requiredCapabilities == [.writes] }
-        for spec in ordinaryWrites {
-            #expect(names.contains(spec.name) == capabilities.contains(.writes), "\(spec.name) with \(capabilities)")
-        }
-        let legacy = Set(PlayTools.specs(writesEnabled: capabilities.contains(.writes)).map(\.name))
-        #expect(legacy == names.subtracting(Self.writeTools))
     }
 
     @Test(
-        "a direct call to a purchase write tool is refused, naming each missing variable, unless both switches are on",
-        arguments: combinations)
-    func directCalls(capabilities: Set<PlayTools.Capability>) async throws {
-        let open = capabilities.contains(.writes) && capabilities.contains(.purchaseWrites)
+        "a direct call to a purchase write tool is refused by the gate with writes off, and for want of confirm with writes on",
+        arguments: [false, true])
+    func directCalls(writesEnabled: Bool) async throws {
         for (tool, arguments) in validWrites {
             let log = PurchaseLog()
             do {
-                _ = try await call(tool, arguments, capabilities: capabilities, provider: purchaseProvider(log))
+                _ = try await call(tool, arguments, writesEnabled: writesEnabled, provider: purchaseProvider(log))
                 Issue.record("\(tool) should be refused (no confirm, or gated)")
             } catch let error as GoogleAPIError {
                 let message = error.localizedDescription
-                #expect(message.contains("GOOGLE_PLAY_ENABLE_WRITES") == !capabilities.contains(.writes), "\(tool): \(message)")
-                #expect(
-                    message.contains("GOOGLE_PLAY_ENABLE_PURCHASE_WRITES") == !capabilities.contains(.purchaseWrites),
-                    "\(tool): \(message)")
-                #expect(message.contains("Pass confirm: true") == open, "\(tool): \(message)")
+                #expect(message.contains("GOOGLE_PLAY_ENABLE_WRITES") == !writesEnabled, "\(tool): \(message)")
+                #expect(message.contains("Pass confirm: true") == writesEnabled, "\(tool): \(message)")
                 #expect(!message.contains(token))
                 #expect(!message.contains(orderId))
             }
@@ -302,7 +289,7 @@ struct PurchaseToolGateTests {
         }
     }
 
-    @Test("with both switches and confirm, each write tool sends exactly one POST")
+    @Test("with writes on and confirm, each write tool sends exactly one POST")
     func confirmedWritesSendOnePost() async throws {
         for (tool, arguments) in validWrites {
             let log = PurchaseLog()
@@ -333,7 +320,6 @@ struct PurchaseToolGateTests {
         for tool in Self.writeTools {
             let spec = try #require(PlayTools.allSpecs.first { $0.name == tool })
             #expect(!spec.isReadOnly)
-            #expect(spec.requiredCapabilities == [.writes, .purchaseWrites])
             #expect(Set(spec.arguments.map(\.name)).isDisjoint(with: PlayTools.commitArguments.map(\.name)))
             #expect(spec.description.contains("explicitly asks"))
             #expect(spec.arguments.contains { $0.name == "confirm" })
@@ -341,7 +327,6 @@ struct PurchaseToolGateTests {
         for tool in Self.readTools {
             let spec = try #require(PlayTools.allSpecs.first { $0.name == tool })
             #expect(spec.isReadOnly)
-            #expect(spec.requiredCapabilities.isEmpty)
         }
     }
 }

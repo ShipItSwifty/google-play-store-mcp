@@ -50,12 +50,12 @@ private struct WireHarness: Sendable {
 }
 
 private func withWireServer(
-    capabilities: Set<PlayTools.Capability> = [],
+    writesEnabled: Bool = false,
     _ operation: @Sendable (WireHarness, Server) async throws -> Void
 ) async throws {
     let pair = await InMemoryTransport.createConnectedPair()
     let server = await GooglePlayMCP.makeServer(
-        capabilities: capabilities,
+        writesEnabled: writesEnabled,
         clientProvider: stubClientProvider { _ in (200, #"{"reviews":[]}"#) }
     )
     try await server.start(transport: pair.server)
@@ -205,77 +205,52 @@ struct ModernProtocolTests {
             let text = result["content"]?.arrayValue?.first?.objectValue?["text"]?.stringValue
             #expect(text?.contains("GOOGLE_PLAY_ENABLE_WRITES") == true)
         }
-        try await withWireServer(capabilities: [.writes]) { wire, _ in
+        try await withWireServer(writesEnabled: true) { wire, _ in
             let list = try await wire.call("tools/list")
             let names = list["result"]?.objectValue?["tools"]?.arrayValue?.compactMap { $0.objectValue?["name"]?.stringValue }
-            #expect(names?.contains("play_halt_rollout") == true)
+            #expect(names == PlayTools.allSpecs.map(\.name))
         }
     }
 
-    @Test(
-        "The purchase write gate holds on the wire for every combination of the two switches",
-        arguments: [
-            ([], false), ([.writes], false), ([.purchaseWrites], false), ([.writes, .purchaseWrites], true),
-        ] as [(Set<PlayTools.Capability>, Bool)])
-    func purchaseWriteGate(capabilities: Set<PlayTools.Capability>, open: Bool) async throws {
-        try await withWireServer(capabilities: capabilities) { wire, _ in
+    @Test("The write gate holds on the wire for purchase and account writes too", arguments: [false, true])
+    func purchaseAndAccountWriteGate(writesEnabled: Bool) async throws {
+        try await withWireServer(writesEnabled: writesEnabled) { wire, _ in
             let list = try await wire.call("tools/list")
             let names = list["result"]?.objectValue?["tools"]?.arrayValue?.compactMap { $0.objectValue?["name"]?.stringValue }
-            #expect(names?.contains("play_manage_order") == open)
+            #expect(names?.contains("play_manage_order") == writesEnabled)
+            #expect(names?.contains("play_manage_user") == writesEnabled)
+            #expect(names?.contains("play_manage_app_signing") == writesEnabled)
             #expect(names?.contains("play_get_orders") == true)
-            #expect(names?.contains("play_halt_rollout") == capabilities.contains(.writes))
-
-            let response = try await wire.call(
-                "tools/call",
-                params: [
-                    "name": .string("play_manage_order"),
-                    "arguments": .object([
-                        "packageName": .string("com.example.app"), "action": .string("refund"),
-                        "orderId": .string("GPA.1234-5678-9012-34567"),
-                    ]),
-                ])
-            let result = try #require(response["result"]?.objectValue)
-            #expect(result["isError"] == .bool(true))
-            let text = try #require(result["content"]?.arrayValue?.first?.objectValue?["text"]?.stringValue)
-            #expect(text.contains("GOOGLE_PLAY_ENABLE_WRITES") == !capabilities.contains(.writes))
-            #expect(text.contains("GOOGLE_PLAY_ENABLE_PURCHASE_WRITES") == !capabilities.contains(.purchaseWrites))
-            // With both switches on the call reaches the tool, which still refuses without confirm.
-            #expect(text.contains("Pass confirm: true") == open)
-            #expect(!text.contains("GPA.1234-5678-9012-34567"))
-        }
-    }
-
-    @Test(
-        "The account administration gate holds on the wire, independent of the purchase switch",
-        arguments: [
-            ([], false), ([.writes], false), ([.accountAdmin], false), ([.writes, .purchaseWrites], false),
-            ([.writes, .accountAdmin], true), ([.writes, .purchaseWrites, .accountAdmin], true),
-        ] as [(Set<PlayTools.Capability>, Bool)])
-    func accountAdminGate(capabilities: Set<PlayTools.Capability>, open: Bool) async throws {
-        try await withWireServer(capabilities: capabilities) { wire, _ in
-            let list = try await wire.call("tools/list")
-            let names = list["result"]?.objectValue?["tools"]?.arrayValue?.compactMap { $0.objectValue?["name"]?.stringValue }
-            #expect(names?.contains("play_manage_user") == open)
-            #expect(names?.contains("play_manage_app_signing") == open)
             #expect(names?.contains("play_list_users") == true)
 
-            let response = try await wire.call(
-                "tools/call",
-                params: [
-                    "name": .string("play_manage_user"),
-                    "arguments": .object([
+            let calls: [(String, [String: Value])] = [
+                (
+                    "play_manage_order",
+                    [
+                        "packageName": .string("com.example.app"), "action": .string("refund"),
+                        "orderId": .string("GPA.1234-5678-9012-34567"),
+                    ]
+                ),
+                (
+                    "play_manage_user",
+                    [
                         "developerId": .string("1234567890123456789"), "action": .string("remove"),
                         "email": .string("user@example.com"),
-                    ]),
-                ])
-            let result = try #require(response["result"]?.objectValue)
-            #expect(result["isError"] == .bool(true))
-            let text = try #require(result["content"]?.arrayValue?.first?.objectValue?["text"]?.stringValue)
-            #expect(text.contains("GOOGLE_PLAY_ENABLE_WRITES") == !capabilities.contains(.writes))
-            #expect(text.contains("GOOGLE_PLAY_ENABLE_ACCOUNT_ADMIN") == !capabilities.contains(.accountAdmin))
-            #expect(!text.contains("GOOGLE_PLAY_ENABLE_PURCHASE_WRITES"))
-            // With both switches on the call reaches the tool, which still refuses without confirm.
-            #expect(text.contains("Pass confirm: true") == open)
+                    ]
+                ),
+            ]
+            for (name, arguments) in calls {
+                let response = try await wire.call(
+                    "tools/call", params: ["name": .string(name), "arguments": .object(arguments)])
+                let result = try #require(response["result"]?.objectValue)
+                #expect(result["isError"] == .bool(true))
+                let text = try #require(result["content"]?.arrayValue?.first?.objectValue?["text"]?.stringValue)
+                #expect(text.contains("Tool '\(name)'") == !writesEnabled, "\(name): \(text)")
+                #expect(text.contains("GOOGLE_PLAY_ENABLE_WRITES") == !writesEnabled, "\(name): \(text)")
+                // With writes on the call reaches the tool, which still refuses without confirm.
+                #expect(text.contains("Pass confirm: true") == writesEnabled, "\(name): \(text)")
+                #expect(!text.contains("GPA.1234-5678-9012-34567"))
+            }
         }
     }
 

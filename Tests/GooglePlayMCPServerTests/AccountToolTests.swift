@@ -115,10 +115,10 @@ private func accountProvider(
 
 private func call(
     _ name: String, _ arguments: [String: Value],
-    capabilities: Set<PlayTools.Capability> = [.writes, .accountAdmin],
+    writesEnabled: Bool = true,
     provider: @escaping PlayTools.ClientProvider
 ) async throws -> CallTool.Result {
-    try await PlayTools.call(name: name, arguments: arguments, capabilities: capabilities, clientProvider: provider)
+    try await PlayTools.call(name: name, arguments: arguments, writesEnabled: writesEnabled, clientProvider: provider)
 }
 
 /// The message of the error a call throws, or `nil` if it succeeds.
@@ -184,12 +184,6 @@ private func validWrites() throws -> [(String, [String: Value])] {
     ]
 }
 
-/// Every combination of the three switches.
-private let combinations: [Set<PlayTools.Capability>] = {
-    let all = PlayTools.Capability.allCases
-    return (0..<(1 << all.count)).map { mask in Set(all.enumerated().filter { mask & (1 << $0.offset) != 0 }.map(\.element)) }
-}()
-
 @Suite("Account tools", .serialized)
 struct AccountToolTests {
 
@@ -197,7 +191,7 @@ struct AccountToolTests {
     func listUsers() async throws {
         let log = AccountLog()
         let result = try await call(
-            "play_list_users", ["developerId": .string(developer), "pageSize": 25, "pageToken": "page-2"], capabilities: [],
+            "play_list_users", ["developerId": .string(developer), "pageSize": 25, "pageToken": "page-2"], writesEnabled: false,
             provider: accountProvider(log))
         let rendered = try text(of: result)
         #expect(rendered.contains("Users of developer account \(developer) (2 on this page)"))
@@ -222,14 +216,14 @@ struct AccountToolTests {
         let provider = accountProvider(AccountLog()) { _ in
             (200, #"{"users":[{"email":"user@example.com","grants":[\#(grants.joined(separator: ","))]}]}"#)
         }
-        let result = try await call("play_list_users", ["developerId": .string(developer)], capabilities: [], provider: provider)
+        let result = try await call("play_list_users", ["developerId": .string(developer)], writesEnabled: false, provider: provider)
         let rendered = try text(of: result)
         #expect(rendered.contains("+5 more apps"))
         #expect(rendered.contains("account-wide: none"))
         #expect(!rendered.contains("pageToken"))
         #expect(try structured(ToolOutput.Users.self, of: result).users.first?.grants?.count == 25)
         let empty = try await call(
-            "play_list_users", ["developerId": .string(developer)], capabilities: [],
+            "play_list_users", ["developerId": .string(developer)], writesEnabled: false,
             provider: accountProvider(AccountLog()) { _ in (200, "{}") })
         #expect(try text(of: empty).contains("No users returned"))
     }
@@ -242,7 +236,7 @@ struct AccountToolTests {
             ["developerId": .string(developer), "pageSize": 1_001], ["developerId": .string(developer), "pageSize": "many"],
         ] {
             await #expect(throws: GoogleAPIError.self, "\(arguments)") {
-                _ = try await call("play_list_users", arguments, capabilities: [], provider: accountProvider(log))
+                _ = try await call("play_list_users", arguments, writesEnabled: false, provider: accountProvider(log))
             }
         }
         #expect(log.all.isEmpty)
@@ -535,7 +529,6 @@ struct AccountToolTests {
         for tool in ["play_manage_user", "play_manage_user_grant", "play_manage_app_signing"] {
             let spec = try #require(PlayTools.allSpecs.first { $0.name == tool })
             #expect(!spec.isReadOnly)
-            #expect(spec.requiredCapabilities == [.writes, .accountAdmin])
             #expect(Set(spec.arguments.map(\.name)).isDisjoint(with: PlayTools.commitArguments.map(\.name)))
             #expect(spec.description.contains("explicitly asks"))
             #expect(spec.arguments.contains { $0.name == "confirm" })
@@ -545,7 +538,7 @@ struct AccountToolTests {
         #expect(signing.description.contains("self-hosted Google Cloud KMS key"))
         #expect(signing.description.contains("cannot be undone through this server"))
         let list = try #require(PlayTools.allSpecs.first { $0.name == "play_list_users" })
-        #expect(list.isReadOnly && list.requiredCapabilities.isEmpty)
+        #expect(list.isReadOnly)
         let user = try #require(PlayTools.allSpecs.first { $0.name == "play_manage_user" })
         let schema = try #require(user.tool.inputSchema.objectValue?["properties"]?.objectValue)
         let items = schema["developerAccountPermissions"]?.objectValue?["items"]?.objectValue
@@ -557,55 +550,35 @@ struct AccountToolTests {
 struct AccountToolGateTests {
 
     static let accountWrites = ["play_manage_user", "play_manage_user_grant", "play_manage_app_signing"]
-    static let purchaseWrites = [
-        "play_manage_order", "play_manage_product_purchase", "play_manage_subscription_purchase", "play_manage_subscriber_plan",
-        "play_manage_external_transaction",
-    ]
 
-    @Test("every combination of the three switches advertises exactly the tools whose switches are all on", arguments: combinations)
-    func advertised(capabilities: Set<PlayTools.Capability>) {
-        let names = Set(PlayTools.specs(enabled: capabilities).map(\.name))
-        let writes = capabilities.contains(.writes)
+    @Test("account writes are advertised exactly when writes are on; play_list_users always", arguments: [false, true])
+    func advertised(writesEnabled: Bool) {
+        let names = Set(PlayTools.specs(writesEnabled: writesEnabled).map(\.name))
         for tool in Self.accountWrites {
-            #expect(names.contains(tool) == (writes && capabilities.contains(.accountAdmin)), "\(tool) with \(capabilities)")
-        }
-        for tool in Self.purchaseWrites {
-            #expect(names.contains(tool) == (writes && capabilities.contains(.purchaseWrites)), "\(tool) with \(capabilities)")
+            #expect(names.contains(tool) == writesEnabled, "\(tool) with writes \(writesEnabled)")
         }
         #expect(names.contains("play_list_users"))
-        for spec in PlayTools.writeSpecs where spec.requiredCapabilities == [.writes] {
-            #expect(names.contains(spec.name) == writes, "\(spec.name) with \(capabilities)")
-        }
-        for spec in PlayTools.readSpecs {
-            #expect(names.contains(spec.name))
-        }
-        let legacy = Set(PlayTools.specs(writesEnabled: writes).map(\.name))
-        #expect(legacy == names.subtracting(Self.accountWrites).subtracting(Self.purchaseWrites))
     }
 
     @Test(
-        "a direct call to an account write is refused, naming each missing variable, unless both switches are on",
-        arguments: combinations)
-    func directCalls(capabilities: Set<PlayTools.Capability>) async throws {
-        let open = capabilities.contains(.writes) && capabilities.contains(.accountAdmin)
+        "a direct call to an account write is refused by the gate with writes off, and for want of confirm with writes on",
+        arguments: [false, true])
+    func directCalls(writesEnabled: Bool) async throws {
         for (tool, arguments) in try validWrites() {
             let log = AccountLog()
             do {
-                _ = try await call(tool, arguments, capabilities: capabilities, provider: accountProvider(log))
+                _ = try await call(tool, arguments, writesEnabled: writesEnabled, provider: accountProvider(log))
                 Issue.record("\(tool) should be refused (no confirm, or gated)")
             } catch let error as GoogleAPIError {
                 let message = error.localizedDescription
-                #expect(message.contains("GOOGLE_PLAY_ENABLE_WRITES") == !capabilities.contains(.writes), "\(tool): \(message)")
-                #expect(
-                    message.contains("GOOGLE_PLAY_ENABLE_ACCOUNT_ADMIN") == !capabilities.contains(.accountAdmin), "\(tool): \(message)")
-                #expect(!message.contains("GOOGLE_PLAY_ENABLE_PURCHASE_WRITES"), "\(tool): \(message)")
-                #expect(message.contains("Pass confirm: true") == open, "\(tool): \(message)")
+                #expect(message.contains("GOOGLE_PLAY_ENABLE_WRITES") == !writesEnabled, "\(tool): \(message)")
+                #expect(message.contains("Pass confirm: true") == writesEnabled, "\(tool): \(message)")
             }
             #expect(log.all.isEmpty)
         }
     }
 
-    @Test("with both switches and confirm, each account write sends exactly one request")
+    @Test("with writes on and confirm, each account write sends exactly one request")
     func confirmedWritesSendOneRequest() async throws {
         for (tool, arguments) in try validWrites() {
             let log = AccountLog()
@@ -615,20 +588,5 @@ struct AccountToolGateTests {
             #expect(log.all.count == 1, "\(tool)")
             #expect(log.last?.method != "GET", "\(tool)")
         }
-    }
-
-    @Test("the purchase switch neither enables nor is needed for account writes")
-    func purchaseSwitchIsIndependent() async throws {
-        let withPurchase = Set(PlayTools.specs(enabled: [.writes, .purchaseWrites]).map(\.name))
-        #expect(withPurchase.isDisjoint(with: Self.accountWrites))
-        let withAccount = Set(PlayTools.specs(enabled: [.writes, .accountAdmin]).map(\.name))
-        #expect(withAccount.isSuperset(of: Self.accountWrites))
-        #expect(withAccount.isDisjoint(with: Self.purchaseWrites))
-        let log = AccountLog()
-        let arguments: [String: Value] = [
-            "developerId": .string(developer), "email": .string(email), "action": "remove", "confirm": true,
-        ]
-        _ = try await call("play_manage_user", arguments, capabilities: [.writes, .accountAdmin], provider: accountProvider(log))
-        #expect(log.all.count == 1)
     }
 }

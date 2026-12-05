@@ -347,9 +347,6 @@ struct ToolSpec: Sendable {
     /// Whether the tool only reads. Advertised to the host as `readOnlyHint`, which is what lets
     /// a client auto-approve a lookup instead of prompting for every call.
     let isReadOnly: Bool
-    /// The switches that must all be on for the tool to be advertised or served. A tool that is
-    /// not read-only always needs ``PlayTools/Capability/writes``.
-    let requiredCapabilities: Set<PlayTools.Capability>
     let handler: Handler
 
     /// - Parameters:
@@ -357,10 +354,9 @@ struct ToolSpec: Sendable {
     ///   - description: What the tool does, for the model.
     ///   - arguments: The arguments, from which the JSON Schema is generated.
     ///   - title: The host-facing name; derived from `name` when `nil`.
-    ///   - isReadOnly: Whether the tool only reads. There is no default, so every tool states it:
-    ///     a write tool that left it out would otherwise be advertised without the write switch.
-    ///   - requires: Switches the tool needs on top of the write switch every non-read-only
-    ///     tool needs, such as ``PlayTools/Capability/purchaseWrites``.
+    ///   - isReadOnly: Whether the tool only reads. A tool that is not read-only is advertised and
+    ///     served only when `GOOGLE_PLAY_ENABLE_WRITES` is on. There is no default, so every tool
+    ///     states it: a write tool that left it out would otherwise be advertised without that switch.
     ///   - handler: Serves a call.
     init(
         name: String,
@@ -368,7 +364,6 @@ struct ToolSpec: Sendable {
         arguments: [ToolArgument] = [],
         title: String? = nil,
         isReadOnly: Bool,
-        requires: Set<PlayTools.Capability> = [],
         handler: @escaping Handler
     ) {
         self.name = name
@@ -376,7 +371,6 @@ struct ToolSpec: Sendable {
         self.description = description
         self.arguments = arguments
         self.isReadOnly = isReadOnly
-        self.requiredCapabilities = isReadOnly ? requires : requires.union([.writes])
         self.handler = handler
     }
 

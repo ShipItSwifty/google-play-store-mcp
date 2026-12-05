@@ -11,9 +11,9 @@ Three products in one package:
 - **`GooglePlayKit`** — Google Play Developer API v3 client, DTOs, and the release workflow, plus
   `GooglePlayReportingClient` (reached as `client.reporting`) for the Play Developer Reporting API
   (Android vitals). Depends on `GoogleAuthKit`.
-- **`google-play-store-mcp`** — MCP server over stdio, read-only unless `GOOGLE_PLAY_ENABLE_WRITES=1`;
-  purchase writes also need `GOOGLE_PLAY_ENABLE_PURCHASE_WRITES=1`, and account administration
-  (users, permission grants, app signing keys) `GOOGLE_PLAY_ENABLE_ACCOUNT_ADMIN=1`.
+- **`google-play-store-mcp`** — MCP server over stdio, read-only unless `GOOGLE_PLAY_ENABLE_WRITES=1`,
+  which turns on every write tool; what a write can change is limited by the permissions the
+  service account holds in Play Console.
 
 The repo also ships a Claude Code plugin (`.claude-plugin/marketplace.json` →
 `plugins/google-play-store/`). It registers the server by name and carries workflow skills
@@ -31,7 +31,7 @@ Extracted from [ShipItSwifty](https://github.com/ShipItSwifty/shipitswifty), whi
   tools in `MonetizationTools.swift` and `MonetizationWriteTools.swift`, purchase and order tools in
   `PurchaseTools.swift` and `PurchaseWriteTools.swift`, release artifact and device tooling tools in
   `ArtifactTools.swift` and `ArtifactWriteTools.swift`, developer account users, grants, and app
-  signing in `AccountTools.swift` and `AccountWriteTools.swift`, the switches in `Capabilities.swift`)
+  signing in `AccountTools.swift` and `AccountWriteTools.swift`)
 - `Sources/GooglePlayKit/GooglePlayMonetizationAPI.swift` — the catalog API: not edit-scoped, so
   every write is live the moment Google accepts it
 - `Sources/GooglePlayKit/GooglePlayMediaDownload.swift` — the one path that writes to the local disk
@@ -115,16 +115,16 @@ Extracted from [ShipItSwifty](https://github.com/ShipItSwifty/shipitswifty), whi
     cancel need an explicit `confirmDelete`, `confirmPriceMigration`, or `confirmCancel`, refused
     by name before any request. Catalog ids also go through `GooglePlayClient.monetizationSegment`,
     which refuses `:` so an id cannot start a custom method (`…:archive`).
-18. **Purchase writes need their own switch.** Refunds, subscription cancellation, revocation and
+18. **One write switch; the service account's permissions are the limit.** Every tool that changes
+    anything (Play state, a customer's purchase, account access, or the local disk) is
+    `isReadOnly: false`, and `GOOGLE_PLAY_ENABLE_WRITES` alone decides whether those tools are
+    advertised and served (`PlayTools.specs(writesEnabled:)` and `PlayTools.call`); a call to one
+    with writes off is refused by name, naming that variable. What a write may actually change is
+    decided by the permissions granted to the service account in Play Console, which Google
+    enforces on every call. Purchase writes (refunds, subscription cancellation, revocation and
     deferral, acknowledging and consuming purchases, subscriber plan and offer changes, and
-    external transactions (`PurchaseWriteTools.swift`) declare `requires: [.purchaseWrites]`, so
-    they are advertised and served only when `GOOGLE_PLAY_ENABLE_WRITES` *and*
-    `GOOGLE_PLAY_ENABLE_PURCHASE_WRITES` are on; a call with either off is refused naming each
-    missing variable. Switches are `PlayTools.Capability` cases, and a tool's
-    `requiredCapabilities` must all be on (`PlayTools.specs(enabled:)`); add a switch as a new case,
-    never as another boolean. The plugin's `user_config` and `.mcp.json` must never set the purchase
-    switch (`check-plugin.py` fails if they do). Each purchase write also needs `confirm: true`, a
-    weaker guard the model sets itself, acts on one order or purchase, and is a never-retried `POST`.
+    external transactions, in `PurchaseWriteTools.swift`) each also need `confirm: true`, a weaker
+    guard the model sets itself, act on one order or purchase, and are a never-retried `POST`.
 19. **Purchase identifiers and email addresses stay out of logs and errors.** Purchase tokens,
     order ids, and external transaction ids go through `GooglePlayClient.purchaseSegment`, and
     developer account users' email addresses through `userSegment`; `loggablePath` replaces the
@@ -143,16 +143,12 @@ Extracted from [ShipItSwifty](https://github.com/ShipItSwifty/shipitswifty), whi
     `googleapis.com` or `googleusercontent.com`, with `Authorization` removed when the host
     changes; any other redirect is refused. `play_download_apk` writes to the local disk, so it is
     `isReadOnly: false` and needs `GOOGLE_PLAY_ENABLE_WRITES`, even though Play does not change.
-21. **Account administration needs both switches.** Inviting, changing, and removing developer
+21. **Account administration needs confirmation.** Inviting, changing, and removing developer
     account users, their per-app grants, and app signing enrollment and key rotation
-    (`AccountWriteTools.swift`) can lock people out of the account or change who can ship, so they
-    declare `requires: [.accountAdmin]` and are advertised and served only when
-    `GOOGLE_PLAY_ENABLE_WRITES` *and* `GOOGLE_PLAY_ENABLE_ACCOUNT_ADMIN` are on; a call with either
-    off is refused naming each missing variable. The purchase switch neither enables nor is needed
-    for them. The plugin's `user_config` and `.mcp.json` must never set this switch either
-    (`check-plugin.py` fails if they do). Each call also needs `confirm: true`, and its refusal
-    names the email address or app and the exact change. `play_list_users` is a read and needs no
-    switch. The app signing tool applies only to self-hosted Cloud KMS keys and says so.
+    (`AccountWriteTools.swift`) can lock people out of the account or change who can ship. Each
+    call needs `confirm: true`, and its refusal names the email address or app and the exact
+    change. `play_list_users` is a read. The app signing tool applies only to self-hosted Cloud KMS
+    keys and says so.
 22. **Requests go through the cancellation-safe helper.** Send with `cancellationSafeData(for:)` or
     `cancellationSafeUpload(for:fromFile:)` (`GoogleAuthKit/CancellationSafeRequest.swift`), never
     `session.data(for:)`, and never call `task.cancel()` inside an `onCancel`
@@ -192,19 +188,18 @@ Extracted from [ShipItSwifty](https://github.com/ShipItSwifty/shipitswifty), whi
    `PlayTools.storeWriteSpecs` in `StoreListingTools.swift`, `PlayTools.monetizationReadSpecs` in
    `MonetizationTools.swift` or `PlayTools.monetizationWriteSpecs` in `MonetizationWriteTools.swift`,
    `PlayTools.purchaseReadSpecs` in `PurchaseTools.swift` or `PlayTools.purchaseWriteSpecs` in
-   `PurchaseWriteTools.swift` (which also pass `requires: [.purchaseWrites]`),
-   `PlayTools.artifactReadSpecs` in `ArtifactTools.swift` or `PlayTools.artifactWriteSpecs` in
-   `ArtifactWriteTools.swift`, `PlayTools.accountReadSpecs` in `AccountTools.swift` or
-   `PlayTools.accountWriteSpecs` in `AccountWriteTools.swift` (which also pass
-   `requires: [.accountAdmin]`),
+   `PurchaseWriteTools.swift`, `PlayTools.artifactReadSpecs` in `ArtifactTools.swift` or
+   `PlayTools.artifactWriteSpecs` in `ArtifactWriteTools.swift`, `PlayTools.accountReadSpecs` in
+   `AccountTools.swift` or `PlayTools.accountWriteSpecs` in `AccountWriteTools.swift`,
    `PlayTools.vitalsSpecs` in `VitalsTools.swift`, or `PlayTools.rawSpecs` in `APIGetTool.swift`. `readSpecs` and `writeSpecs`
    concatenate the lists. The JSON Schema is derived from the
    `arguments` array, so there is no separate schema to update and no dispatch `switch` to extend.
    Declare constraints on the argument (`allowedValues`, `minimum`/`maximum`,
    `exclusiveMinimum`/`exclusiveMaximum`) so hosts can reject a bad call before it reaches Play.
 2. Every spec states `isReadOnly:`; there is no default, so a write cannot be advertised as a
-   read by omission. Set `isReadOnly: false` for anything that changes Play state — that both gates it behind
-   `GOOGLE_PLAY_ENABLE_WRITES` and sets the `destructiveHint` the host shows the user. If it
+   read by omission. Set `isReadOnly: false` for anything that changes Play state or the local
+   disk — that both gates it behind `GOOGLE_PLAY_ENABLE_WRITES` (invariant 18) and sets the
+   `destructiveHint` the host shows the user. If it
    commits an edit, append `commitArguments` and pass `arguments.commitOptions()` through.
 3. Return `try .rendered(text, structured: ToolOutput.X(...))`: readable text plus a `Codable`
    payload (declared in `Tools/ToolOutput.swift`, or `Tools/MonetizationOutput.swift` for the
