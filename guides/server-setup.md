@@ -56,6 +56,15 @@ Console account. You do this once per developer account.
      Play App Signing**. Not confirmed against a live account.
 4. Point the server at the key file (see [Credentials](#credentials)).
 
+**The service account's permissions decide what an agent can do.** Google enforces them on every
+call, so a tool the account lacks the permission for fails with `403 PERMISSION_DENIED` whatever
+this server's settings are. Grant only what you want an agent to be able to do: an account with
+the release permissions alone cannot edit a listing or a price, and one without **Manage store
+presence** cannot change the product catalog. `GOOGLE_PLAY_ENABLE_WRITES` turns on the release,
+store presence, and product catalog write tools together, and catalog changes (products,
+subscriptions, offers, prices) have no draft step: they apply at once. The switch says whether
+this server offers write tools at all; the narrow grant is what limits them.
+
 New permissions can take a while (sometimes hours) to start working. A `403 PERMISSION_DENIED`
 right after inviting the account is usually that delay, not a misconfiguration.
 
