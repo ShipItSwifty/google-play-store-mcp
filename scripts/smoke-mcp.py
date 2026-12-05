@@ -18,9 +18,6 @@ CREDENTIAL_VARIABLES = (
 def smoke(binary, legacy):
     environment = dict(os.environ)
     environment["GOOGLE_PLAY_ENABLE_WRITES"] = "false"
-    # The purchase and account switches alone must not open anything: they only add to the write switch.
-    environment["GOOGLE_PLAY_ENABLE_PURCHASE_WRITES"] = "1"
-    environment["GOOGLE_PLAY_ENABLE_ACCOUNT_ADMIN"] = "1"
     for key in CREDENTIAL_VARIABLES:
         environment.pop(key, None)
     process = subprocess.Popen(
@@ -98,7 +95,6 @@ def smoke(binary, legacy):
         refused = call("tools/call", {"name": "play_manage_user", "arguments": remove})
         assert refused["isError"] is True, refused
         assert "GOOGLE_PLAY_ENABLE_WRITES" in refused["content"][0]["text"], refused
-        assert "GOOGLE_PLAY_ENABLE_ACCOUNT_ADMIN" not in refused["content"][0]["text"], refused
         assert "user@example.com" not in refused["content"][0]["text"], refused
         # Closing stdin must end the process, so the server exits with its host.
         process.stdin.close()

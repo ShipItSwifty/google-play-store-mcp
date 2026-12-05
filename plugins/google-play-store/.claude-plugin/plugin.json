@@ -30,8 +30,8 @@
     },
     "enable_writes": {
       "type": "boolean",
-      "title": "Enable release writes",
-      "description": "Allow tools that publish releases, change or halt rollouts, and upload Data safety declarations. These actions change real Play Store state.",
+      "title": "Enable writes",
+      "description": "Allow every tool that changes Play Store state: releases and rollouts, store listings, the product catalog and prices, purchases and refunds, and account users and app signing. Google still refuses any change the service account's Play Console permissions do not cover, and these actions affect your real app.",
       "default": false
     }
   }

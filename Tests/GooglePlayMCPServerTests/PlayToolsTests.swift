@@ -25,77 +25,35 @@ struct PlayToolCatalogTests {
         }
     }
 
-    @Test("writes are gated off by default")
+    @Test("with writes off, exactly the read-only tools are advertised")
     func writeToolsHiddenByDefault() {
-        let advertised = PlayTools.specs(writesEnabled: false).map(\.name)
+        let advertised = PlayTools.specs(writesEnabled: false)
 
-        #expect(advertised.contains("play_list_tracks"))
-        #expect(!advertised.contains("play_upload_and_release"))
-        #expect(!advertised.contains("play_halt_rollout"))
+        #expect(advertised.allSatisfy { $0.isReadOnly })
+        #expect(advertised.map(\.name) == PlayTools.allSpecs.filter { $0.isReadOnly }.map(\.name))
         #expect(advertised.count == PlayTools.readSpecs.count)
+        let names = Set(advertised.map(\.name))
+        #expect(names.contains("play_list_tracks"))
+        for tool in ["play_upload_and_release", "play_halt_rollout", "play_manage_order", "play_manage_user"] {
+            #expect(!names.contains(tool), "\(tool) is a write")
+        }
     }
 
-    @Test("enabling writes advertises every tool except those that also need the purchase or account switch")
+    @Test("with writes on, every tool is advertised, including the purchase and account writes")
     func writeToolsAppearWhenEnabled() {
         let advertised = PlayTools.specs(writesEnabled: true).map(\.name)
 
-        #expect(advertised.contains("play_upload_and_release"))
-        let purchaseOnly = PlayTools.allSpecs.filter { $0.requiredCapabilities.contains(.purchaseWrites) }
-        let accountOnly = PlayTools.allSpecs.filter { $0.requiredCapabilities.contains(.accountAdmin) }
-        #expect(!purchaseOnly.isEmpty)
-        #expect(!accountOnly.isEmpty)
-        #expect(advertised.count == PlayTools.allSpecs.count - purchaseOnly.count - accountOnly.count)
-        #expect(PlayTools.specs(enabled: Set(PlayTools.Capability.allCases)).count == PlayTools.allSpecs.count)
-    }
-
-    @Test("every write tool needs the write switch, and read tools need no switch")
-    func requiredCapabilitiesFollowReadOnly() {
-        for spec in PlayTools.readSpecs {
-            #expect(spec.requiredCapabilities.isEmpty, "\(spec.name) should need no switch")
+        #expect(advertised == PlayTools.allSpecs.map(\.name))
+        for spec in PlayTools.purchaseWriteSpecs + PlayTools.accountWriteSpecs {
+            #expect(advertised.contains(spec.name), "\(spec.name) should be advertised with writes on")
         }
-        for spec in PlayTools.writeSpecs {
-            #expect(spec.requiredCapabilities.contains(.writes), "\(spec.name) should need the write switch")
-        }
-    }
-
-    @Test(
-        "each switch accepts the usual truthy spellings and nothing else",
-        arguments: PlayTools.Capability.allCases)
-    func capabilityParsing(capability: PlayTools.Capability) {
-        for value in ["1", "true", "TRUE", "yes", "Yes"] {
-            #expect(PlayTools.enabledCapabilities([capability.environmentVariable: value]) == [capability])
-        }
-        for value in ["0", "false", "", "no", "on", "2"] {
-            #expect(PlayTools.enabledCapabilities([capability.environmentVariable: value]).isEmpty)
-        }
-        #expect(PlayTools.enabledCapabilities([:]).isEmpty)
-    }
-
-    @Test("both switches parse together, and the purchase switch alone does not turn on writes")
-    func capabilitiesTogether() {
-        let both = PlayTools.enabledCapabilities([
-            "GOOGLE_PLAY_ENABLE_WRITES": "1", "GOOGLE_PLAY_ENABLE_PURCHASE_WRITES": "true",
-        ])
-        #expect(both == [.writes, .purchaseWrites])
-        let purchaseOnly = ["GOOGLE_PLAY_ENABLE_PURCHASE_WRITES": "1"]
-        #expect(PlayTools.enabledCapabilities(purchaseOnly) == [.purchaseWrites])
-        #expect(PlayTools.writesEnabled(purchaseOnly) == false)
-        let accountOnly = ["GOOGLE_PLAY_ENABLE_ACCOUNT_ADMIN": "yes"]
-        #expect(PlayTools.enabledCapabilities(accountOnly) == [.accountAdmin])
-        #expect(PlayTools.writesEnabled(accountOnly) == false)
-        let all = PlayTools.enabledCapabilities([
-            "GOOGLE_PLAY_ENABLE_WRITES": "1", "GOOGLE_PLAY_ENABLE_PURCHASE_WRITES": "1", "GOOGLE_PLAY_ENABLE_ACCOUNT_ADMIN": "TRUE",
-        ])
-        #expect(all == [.writes, .purchaseWrites, .accountAdmin])
-        let advertised = PlayTools.specs(enabled: PlayTools.enabledCapabilities(purchaseOnly))
-        #expect(!advertised.contains { !$0.isReadOnly })
     }
 
     @Test(
         "GOOGLE_PLAY_ENABLE_WRITES accepts the usual truthy spellings",
         arguments: [
-            ("1", true), ("true", true), ("TRUE", true), ("yes", true),
-            ("0", false), ("false", false), ("", false), ("no", false),
+            ("1", true), ("true", true), ("TRUE", true), ("yes", true), ("Yes", true),
+            ("0", false), ("false", false), ("", false), ("no", false), ("on", false), ("2", false),
         ])
     func writeGateParsing(value: String, expected: Bool) {
         #expect(PlayTools.writesEnabled(["GOOGLE_PLAY_ENABLE_WRITES": value]) == expected)
@@ -213,6 +171,38 @@ struct PlayToolDispatchTests {
             Issue.record("Expected the gated tool to throw")
         } catch let error as GoogleAPIError {
             #expect(error.localizedDescription.contains("GOOGLE_PLAY_ENABLE_WRITES"))
+        }
+    }
+
+    @Test("with writes off, every write tool is refused by name, naming the variable, before any client is built")
+    func everyWriteToolRefusedWhenOff() async throws {
+        for spec in PlayTools.writeSpecs {
+            do {
+                _ = try await PlayTools.call(
+                    name: spec.name, arguments: [:], writesEnabled: false, clientProvider: unusedClient)
+                Issue.record("\(spec.name) ran with writes off")
+            } catch let error as GoogleAPIError {
+                let message = error.localizedDescription
+                #expect(message.contains("Tool '\(spec.name)'"), "\(spec.name): \(message)")
+                #expect(message.contains("is disabled"), "\(spec.name): \(message)")
+                #expect(message.contains("GOOGLE_PLAY_ENABLE_WRITES=1"), "\(spec.name): \(message)")
+            }
+        }
+    }
+
+    @Test("with writes on, every write tool reaches its handler, including the purchase and account writes")
+    func everyWriteToolAcceptedWhenOn() async throws {
+        for spec in PlayTools.writeSpecs {
+            do {
+                _ = try await PlayTools.call(
+                    name: spec.name, arguments: [:], writesEnabled: true, clientProvider: unusedClient)
+            } catch {
+                // The empty call fails in the handler (a missing argument, or the unused client),
+                // never at the gate.
+                let message = error.localizedDescription
+                #expect(!message.contains("is disabled"), "\(spec.name): \(message)")
+                #expect(!message.contains("GOOGLE_PLAY_ENABLE_WRITES"), "\(spec.name): \(message)")
+            }
         }
     }
 

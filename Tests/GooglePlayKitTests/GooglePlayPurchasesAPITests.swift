@@ -432,7 +432,7 @@ struct GooglePlayPurchasesAPITests {
     }
 
     @Test("acknowledge and consume POST once to the product purchase's custom methods")
-    func productPurchaseWrites() async throws {
+    func acknowledgeAndConsumeProductPurchase() async throws {
         let recorder = Recorder("")
         try await recorder.client.acknowledgeProductPurchase(
             packageName: package, productId: "coins_100", token: token, developerPayload: "order-ref")
