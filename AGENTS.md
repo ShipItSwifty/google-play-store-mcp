@@ -160,7 +160,10 @@ Extracted from [ShipItSwifty](https://github.com/ShipItSwifty/shipitswifty), whi
     deadlock when a request is cancelled as it completes, which `async let` and task groups do.
     The helper resumes its continuation from the first completion only (a caller's session with a
     concurrent delegate queue can complete a task twice), and resumes a task before recording it,
-    so a cancellation never reaches a task that has not been resumed.
+    so a cancellation never reaches a task that has not been resumed. Dropping that second
+    completion does not make such a session safe on Linux: swift-corelibs-foundation 6.3 traps on
+    its own in that case, so every public `session:` parameter documents that its delegate queue
+    must be serial there.
 23. **A delete reports no more than Google's answers show.** `GooglePlayClient.delete(_:)` treats a
     `404` on a retry as success, since the first attempt may have deleted the resource, but that
     `404` also fits a resource that never existed. Delete tools therefore wrap the call in

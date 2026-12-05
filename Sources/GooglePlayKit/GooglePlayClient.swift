@@ -90,6 +90,16 @@ public struct GooglePlayClient: Sendable {
     ///
     /// Two token generators are created: one for the `androidpublisher` scope and one for the
     /// `playdeveloperreporting` scope. Neither signs or fetches anything until its first request.
+    ///
+    /// - Parameters:
+    ///   - credentials: The parsed service account key.
+    ///   - session: The session every request, the token requests included, is sent through;
+    ///     defaults to `.shared`.
+    ///     On Linux (swift-corelibs-foundation) its delegate queue must be serial, as it is for
+    ///     `URLSession.shared` and a session from `URLSession(configuration:)`; with a concurrent
+    ///     delegate queue, Foundation can terminate the process when a request is cancelled as it
+    ///     completes. Apple platforms are not affected.
+    ///   - retryPolicy: How transient failures of idempotent requests are retried.
     public init(
         credentials: GoogleServiceAccountCredentials,
         session: URLSession = .shared,
@@ -112,6 +122,17 @@ public struct GooglePlayClient: Sendable {
     }
 
     /// Creates a client from the raw bytes of a service account key JSON file.
+    ///
+    /// - Parameters:
+    ///   - serviceAccountJSON: The contents of the key file.
+    ///   - session: The session every request, the token requests included, is sent through;
+    ///     defaults to `.shared`.
+    ///     On Linux (swift-corelibs-foundation) its delegate queue must be serial, as it is for
+    ///     `URLSession.shared` and a session from `URLSession(configuration:)`; with a concurrent
+    ///     delegate queue, Foundation can terminate the process when a request is cancelled as it
+    ///     completes. Apple platforms are not affected.
+    ///   - retryPolicy: How transient failures of idempotent requests are retried.
+    /// - Throws: `GoogleAPIError` when the key cannot be parsed.
     public init(
         serviceAccountJSON: Data,
         session: URLSession = .shared,
@@ -124,6 +145,17 @@ public struct GooglePlayClient: Sendable {
     }
 
     /// Creates a client by reading a service account key JSON file from disk.
+    ///
+    /// - Parameters:
+    ///   - serviceAccountJSONPath: The path of the key file.
+    ///   - session: The session every request, the token requests included, is sent through;
+    ///     defaults to `.shared`.
+    ///     On Linux (swift-corelibs-foundation) its delegate queue must be serial, as it is for
+    ///     `URLSession.shared` and a session from `URLSession(configuration:)`; with a concurrent
+    ///     delegate queue, Foundation can terminate the process when a request is cancelled as it
+    ///     completes. Apple platforms are not affected.
+    ///   - retryPolicy: How transient failures of idempotent requests are retried.
+    /// - Throws: `GoogleAPIError` when the file cannot be read or parsed.
     public init(
         serviceAccountJSONPath: String,
         session: URLSession = .shared,
@@ -148,6 +180,15 @@ public struct GooglePlayClient: Sendable {
     /// ``reporting``, so a real token must then carry the `playdeveloperreporting` scope as
     /// well. Use ``init(tokenProvider:reportingTokenProvider:session:retryPolicy:)`` to supply a
     /// separately scoped token for vitals.
+    ///
+    /// - Parameters:
+    ///   - tokenProvider: Tokens for both APIs.
+    ///   - session: The session every request is sent through.
+    ///     On Linux (swift-corelibs-foundation) its delegate queue must be serial, as it is for
+    ///     `URLSession.shared` and a session from `URLSession(configuration:)`; with a concurrent
+    ///     delegate queue, Foundation can terminate the process when a request is cancelled as it
+    ///     completes. Apple platforms are not affected.
+    ///   - retryPolicy: How transient failures of idempotent requests are retried.
     public init(
         tokenProvider: @escaping @Sendable () async throws -> String,
         session: URLSession,
@@ -166,6 +207,10 @@ public struct GooglePlayClient: Sendable {
     ///   - reportingTokenProvider: Tokens for the Play Developer Reporting API
     ///     (`playdeveloperreporting` scope), used only by ``reporting``.
     ///   - session: The session every request is sent through.
+    ///     On Linux (swift-corelibs-foundation) its delegate queue must be serial, as it is for
+    ///     `URLSession.shared` and a session from `URLSession(configuration:)`; with a concurrent
+    ///     delegate queue, Foundation can terminate the process when a request is cancelled as it
+    ///     completes. Apple platforms are not affected.
     ///   - retryPolicy: How transient failures of idempotent requests are retried.
     public init(
         tokenProvider: @escaping @Sendable () async throws -> String,

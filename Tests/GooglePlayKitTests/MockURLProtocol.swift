@@ -62,7 +62,8 @@ struct RecordedRequest: Sendable {
 ///
 /// Handlers are keyed by a session id carried in a request header. On Linux,
 /// `httpAdditionalHeaders` is not reliably visible to the protocol, so a request can arrive with
-/// no session id at all; the most recently registered session is used as the fallback. That
+/// no session id at all; the most recently registered session is used as the fallback. A request
+/// whose session id names a session no longer registered fails instead. That
 /// fallback is only sound while one session is live at a time, which is why every suite using
 /// this type is `.serialized` and CI runs `swift test --no-parallel`.
 final class MockURLProtocol: URLProtocol, @unchecked Sendable {
@@ -130,7 +131,11 @@ final class MockURLProtocol: URLProtocol, @unchecked Sendable {
     override func startLoading() {
         let header = request.value(forHTTPHeaderField: Self.sessionHeader)
         let resolved: (id: String, handler: Handler)? = Self.state.withLock { state in
-            if let header, let handler = state.handlers[header] { return (header, handler) }
+            if let header {
+                // A request from a session that has been unregistered (a stalled request a
+                // finished test left behind) must not be recorded against the next test's session.
+                return state.handlers[header].map { (header, $0) }
+            }
             guard let latest = state.latestSessionID, let handler = state.handlers[latest] else { return nil }
             return (latest, handler)
         }

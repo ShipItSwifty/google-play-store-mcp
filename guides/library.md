@@ -156,3 +156,8 @@ let client = GooglePlayClient(tokenProvider: { "test-token" }, session: mockSess
 
 That token also authorizes `client.reporting`. To give vitals a separately scoped token, use
 `GooglePlayClient(tokenProvider:reportingTokenProvider:session:)`.
+
+On Linux, any session you pass (mocked or not) needs a serial delegate queue, as `URLSession.shared`
+and a session from `URLSession(configuration:)` have: with a concurrent one, swift-corelibs-foundation
+can terminate the process when a request is cancelled as it completes. Apple platforms are not
+affected.
