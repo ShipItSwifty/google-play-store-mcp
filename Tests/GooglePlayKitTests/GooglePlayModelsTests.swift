@@ -149,3 +149,27 @@ struct GooglePlayModelsTests {
         #expect(bare.comments == nil)
     }
 }
+
+@Suite("Numbers Google sends out of range")
+struct GooglePlayOutOfRangeNumberTests {
+
+    @Test("an integer field outside Int's range reads as absent instead of trapping")
+    func integerFieldsOutOfRange() throws {
+        for raw in ["1e300", "-1e300", "9.3e18"] {
+            let json = try JSONDecoder().decode(GooglePlayJSON.self, from: Data(#"{"quantity":\#(raw),"nanos":\#(raw)}"#.utf8))
+            #expect(json["quantity"]?.integerValue == nil)
+            #expect(GooglePlayMoney(json: json)?.nanos == nil)
+        }
+        let json = try JSONDecoder().decode(GooglePlayJSON.self, from: Data(#"{"quantity":3,"fraction":2.9}"#.utf8))
+        #expect(json["quantity"]?.integerValue == 3)
+        #expect(json["fraction"]?.integerValue == 2)
+    }
+
+    @Test("an amount whose nanos is Int.min renders instead of trapping")
+    func extremeNanosRender() {
+        #expect(GooglePlayMoney(currencyCode: "USD", units: "0", nanos: Int.min).decimal.hasPrefix("-0."))
+        #expect(GooglePlayMoney(currencyCode: "USD", units: "4", nanos: 990_000_000).decimal == "4.99")
+        #expect(GooglePlayMoney(currencyCode: "USD", units: "650", nanos: 0).decimal == "650.00")
+        #expect(GooglePlayMoney(currencyCode: "USD", units: "0", nanos: 5).decimal == "0.000000005")
+    }
+}

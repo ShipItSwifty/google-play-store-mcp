@@ -143,8 +143,13 @@ extension PlayTools {
                     This removes \(email) from \(account): every account-wide permission and every app grant they hold \
                     is taken away at once. Inviting them again does not restore their app grants.
                     """)
-                try await client().deleteUser(developerId: developerId, email: email)
-                return try .rendered("Removed \(email) from \(account). \(accountChangeApplied)", structured: output)
+                let outcome = try await deleteOutcome {
+                    try await client().deleteUser(developerId: developerId, email: email)
+                }
+                output.deleteOutcome = outcome
+                let text = deletionText(
+                    outcome, confirmed: "Removed \(email) from \(account).", subject: "User \(email) of \(account)")
+                return try .rendered("\(text) \(accountChangeApplied)", structured: output)
             }
         },
 
@@ -178,7 +183,7 @@ extension PlayTools {
             let developerId = try developerId(arguments)
             let action = try requiredAction(arguments, ["grant", "update", "revoke"])
             let email = try accountEmail(arguments)
-            let packageName = try arguments.packageName()
+            let packageName = try grantApp(arguments)
             var output = ToolOutput.AccountWrite(
                 developerId: developerId, resource: "grant", action: action, email: email, packageName: packageName)
             let account = "developer account \(developerId)"
@@ -187,9 +192,14 @@ extension PlayTools {
                 try requireConfirmation(
                     arguments, "confirm",
                     "This removes all access \(email) has to \(packageName) in \(account). Account-wide permissions are unchanged.")
-                try await client().deleteGrant(developerId: developerId, email: email, packageName: packageName)
-                return try .rendered(
-                    "Removed the access of \(email) to \(packageName). \(accountChangeApplied)", structured: output)
+                let outcome = try await deleteOutcome {
+                    try await client().deleteGrant(developerId: developerId, email: email, packageName: packageName)
+                }
+                output.deleteOutcome = outcome
+                let text = deletionText(
+                    outcome, confirmed: "Removed the access of \(email) to \(packageName).",
+                    subject: "The grant of \(email) on \(packageName)")
+                return try .rendered("\(text) \(accountChangeApplied)", structured: output)
             }
             try rejectUnused(arguments, action: action, allowed: ["developerId", "email", "appLevelPermissions", "confirm"])
             guard let permissions = try appPermissions(arguments) else {
@@ -275,21 +285,25 @@ extension PlayTools {
                     ? ["cryptoKeyVersionResource", "enrollment", "certificatePath", "uploadCertificatePath", "confirm"]
                     : ["cryptoKeyVersionResource", "enrollment", "uploadCertificatePath", "confirm"]
                 try rejectUnused(arguments, action: "enrollApp with enrollment \(enrollment)", allowed: allowed)
-                let upload = try arguments.string("uploadCertificatePath").map { try GooglePlayClient.pemCertificate(at: localFile($0)) }
-                var request = GooglePlayEnrollAppRequest(pemUploadCertificate: upload)
-                if enrollment == "newApp" {
-                    let certificate = try GooglePlayClient.pemCertificate(at: localFile(try arguments.require("certificatePath")))
-                    request.enrollNewApp = .init(cloudKmsKeyAndCert: .init(cloudKmsKey: kmsKey, pemCertificate: certificate))
-                } else {
-                    request.enrollExistingApp = .init(cloudKmsKey: kmsKey)
-                }
+                // Paths are checked as text and named in the refusal, but no file is touched until the
+                // call is confirmed: a refusal must not reveal whether a file exists or how large it is.
+                let uploadURL = try arguments.string("uploadCertificatePath").map(localFile)
+                let certificateURL = enrollment == "newApp" ? try localFile(try arguments.require("certificatePath")) : nil
                 try requireConfirmation(
                     arguments, "confirm",
                     """
                     This enrolls \(packageName) (\(enrollment)) in Play App Signing with the self-hosted Cloud KMS key \
                     \(key): Google then signs the app's releases with it. Use it only if the app must keep its signing \
-                    key in your own Cloud KMS. \(noUndo)
+                    key in your own Cloud KMS. \(noUndo)\(filesNote([("certificatePath", certificateURL), ("uploadCertificatePath", uploadURL)]))
                     """)
+                let upload = try uploadURL.map { try GooglePlayClient.pemCertificate(at: $0) }
+                var request = GooglePlayEnrollAppRequest(pemUploadCertificate: upload)
+                if let certificateURL {
+                    let certificate = try GooglePlayClient.pemCertificate(at: certificateURL)
+                    request.enrollNewApp = .init(cloudKmsKeyAndCert: .init(cloudKmsKey: kmsKey, pemCertificate: certificate))
+                } else {
+                    request.enrollExistingApp = .init(cloudKmsKey: kmsKey)
+                }
                 let response = try await client().enrollAppSigning(packageName: packageName, request: request)
                 output.signingCertificate = response.signingCertificate
                 output.uploadCertificate = response.uploadCertificate
@@ -313,19 +327,21 @@ extension PlayTools {
                         "Missing required argument 'keyRotationReason' (\(GooglePlayKeyRotationReason.allCases.map(\.rawValue).joined(separator: ", ")))."
                 )
             }
-            let certificate = try GooglePlayClient.pemCertificate(at: localFile(try arguments.require("certificatePath")))
-            let lineage = try GooglePlayClient.signingCertificateLineage(at: localFile(try arguments.require("lineagePath")))
-            let request = GooglePlayRotateAppSigningKeyRequest(
-                rotatedCloudKmsKey: .init(
-                    cloudKmsKeyAndCert: .init(cloudKmsKey: kmsKey, pemCertificate: certificate), signingCertificateLineage: lineage),
-                keyRotationReason: reason)
+            let certificateURL = try localFile(try arguments.require("certificatePath"))
+            let lineageURL = try localFile(try arguments.require("lineagePath"))
             try requireConfirmation(
                 arguments, "confirm",
                 """
                 This rotates the app signing key of \(packageName) to the self-hosted Cloud KMS key \(key) \
                 (\(rawReason)): Google signs new releases with it. It applies only to apps already enrolled with a \
-                self-hosted Cloud KMS key. \(noUndo)
+                self-hosted Cloud KMS key. \(noUndo)\(filesNote([("certificatePath", certificateURL), ("lineagePath", lineageURL)]))
                 """)
+            let certificate = try GooglePlayClient.pemCertificate(at: certificateURL)
+            let lineage = try GooglePlayClient.signingCertificateLineage(at: lineageURL)
+            let request = GooglePlayRotateAppSigningKeyRequest(
+                rotatedCloudKmsKey: .init(
+                    cloudKmsKeyAndCert: .init(cloudKmsKey: kmsKey, pemCertificate: certificate), signingCertificateLineage: lineage),
+                keyRotationReason: reason)
             let response = try await client().rotateAppSigningKey(packageName: packageName, request: request)
             output.rotatedKeyCertificate = response.rotatedKeyCertificate
             return try .rendered(
@@ -347,6 +363,15 @@ extension PlayTools {
                 reason: "email '\(email)' is not an email address such as user@example.com.")
         }
         return email
+    }
+
+    /// The app a grant is for: a draft app's id (digits only), which Google takes in place of a
+    /// package name, or else the package name from ``ToolArguments/packageName()``.
+    static func grantApp(_ arguments: ToolArguments) throws -> String {
+        if let explicit = arguments.string("packageName"), explicit.unicodeScalars.allSatisfy({ ("0"..."9").contains($0) }) {
+            return explicit
+        }
+        return try arguments.packageName()
     }
 
     /// Fails when a user tool, which acts on the whole developer account, is given a package name.
@@ -406,12 +431,23 @@ extension PlayTools {
         return value
     }
 
+    /// The local files a confirmation refusal names, as the call gave them: ` It reads …`, or
+    /// nothing when there are none. Built from the paths alone, so the refusal reads the same
+    /// whether or not a file exists.
+    static func filesNote(_ files: [(argument: String, url: URL?)]) -> String {
+        let named = files.compactMap { file in file.url.map { "\(file.argument) \($0.path)" } }
+        return named.isEmpty ? "" : " It reads \(named.joined(separator: " and ")) once confirmed."
+    }
+
     /// `path` as a file URL, refused unless absolute.
+    ///
+    /// Touches nothing on the file system: the URL is built with `isDirectory: false`, since
+    /// `URL(fileURLWithPath:)` alone checks whether the path is a directory.
     static func localFile(_ path: String) throws -> URL {
         guard path.hasPrefix("/") else {
             throw GoogleAPIError.invalidConfiguration(reason: "'\(path)' must be an absolute path.")
         }
-        return URL(fileURLWithPath: path)
+        return URL(fileURLWithPath: path, isDirectory: false)
     }
 
     /// A permission list for a message: the names, or "none".

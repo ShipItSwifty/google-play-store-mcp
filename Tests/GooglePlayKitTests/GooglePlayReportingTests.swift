@@ -177,6 +177,65 @@ struct GooglePlayReportingTests {
         }
     }
 
+    @Test("a games-only refusal says the metric set is for games, without the setup advice", arguments: [403, 401])
+    func gamesOnlyRefusal(status: Int) async throws {
+        let (client, _) = makeReportingClient { _ in
+            .error(
+                statusCode: status,
+                body:
+                    #"{"error":{"code":\#(status),"message":"slowRenderingRateMetricSet resource is only accessible to games","status":"PERMISSION_DENIED"}}"#
+            )
+        }
+        do {
+            _ = try await client.reporting.metricSetInfo(.slowRenderingRate, packageName: "com.example.app")
+            Issue.record("Expected a \(status)")
+        } catch let error as GoogleAPIError {
+            guard case .apiError(let thrown, _) = error else {
+                Issue.record("Expected apiError, got \(error)")
+                return
+            }
+            #expect(thrown == status)
+            let message = error.localizedDescription
+            #expect(message.contains("slowRenderingRateMetricSet resource is only accessible to games (PERMISSION_DENIED)"))
+            #expect(message.contains("only for apps categorised as games"))
+            #expect(!message.contains("playdeveloperreporting.googleapis.com"))
+            #expect(!message.contains("View app information"))
+            #expect(!message.contains("New grants can take"))
+        }
+    }
+
+    @Test("the games-only match ignores case and the resource name")
+    func gamesOnlyMatchIgnoresCase() {
+        let error = GooglePlayClient.withReportingGuidance(
+            .apiError(statusCode: 403, body: #"{"error":{"message":"anotherMetricSet resource is ONLY ACCESSIBLE TO GAMES"}}"#))
+        #expect(error.localizedDescription.contains("anotherMetricSet resource is ONLY ACCESSIBLE TO GAMES"))
+        #expect(error.localizedDescription.contains("only for apps categorised as games"))
+        #expect(!error.localizedDescription.contains("playdeveloperreporting.googleapis.com"))
+    }
+
+    @Test("an ordinary Reporting 403 or 401 still gets the setup advice, unchanged", arguments: [403, 401])
+    func ordinaryRefusalKeepsSetupAdvice(status: Int) {
+        let body =
+            #"{"error":{"code":\#(status),"message":"Google Play Developer Reporting API has not been used in project 123 before or it is disabled.","status":"PERMISSION_DENIED"}}"#
+        let error = GooglePlayClient.withReportingGuidance(.apiError(statusCode: status, body: body))
+        guard case .apiError(let thrown, let guided) = error else {
+            Issue.record("Expected apiError, got \(error)")
+            return
+        }
+        #expect(thrown == status)
+        #expect(
+            guided == """
+                Google Play Developer Reporting API has not been used in project 123 before or it is disabled. \
+                (PERMISSION_DENIED) — The Play Developer Reporting API refused the request. Check that the \
+                Google Play Developer Reporting API (playdeveloperreporting.googleapis.com) is enabled in the \
+                service account's Google Cloud project, and that the service account is invited in Play \
+                Console (Users and permissions) with the "View app information (read-only)" permission for \
+                this app. Tokens must carry the https://www.googleapis.com/auth/playdeveloperreporting scope. \
+                New grants can take hours to apply.
+                """)
+        #expect(!guided.contains("games"))
+    }
+
     @Test("a 404 from the Reporting API points at the package name")
     func notFoundGuidance() async throws {
         let (client, _) = makeReportingClient { _ in .error(statusCode: 404, body: "") }

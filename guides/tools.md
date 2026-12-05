@@ -44,7 +44,7 @@ values without parsing it.
 | `play_list_images` | read | mocked only | One language's images (id, preview URL, sha256), for one image type or all |
 | `play_get_track_audience` | read | mocked only | A track's tester Google Groups and country availability, in one edit |
 | `play_vitals_overview` | read | mocked only | Crash and ANR rates (plus user-perceived variants and daily users) over the last N days with data, optionally for one `versionCode` |
-| `play_query_vitals_metric` | read | mocked only | One vitals metric set (crash, ANR, slow start, slow rendering, wakeups, wakelocks, low-memory kills, bitmap and anon RSS memory, error counts), optionally broken down by a `dimension` |
+| `play_query_vitals_metric` | read | mocked only | One vitals metric set (crash, ANR, slow start, slow rendering, wakeups, wakelocks, low-memory kills, bitmap and anon RSS memory, error counts), optionally broken down by a `dimension`. Slow rendering (`slowRenderingRate`) is available only for apps categorised as games |
 | `play_list_error_issues` | read | mocked only | Crash and ANR clusters, filtered by `errorType` and `versionCode`, by report count or affected users |
 | `play_list_error_reports` | read | mocked only | Individual reports with stack traces for one issue; each trace cut at 6,000 characters |
 | `play_list_vitals_anomalies` | read | mocked only | Regressions Google's anomaly detection flagged, optionally within the last N days |
@@ -52,8 +52,8 @@ values without parsing it.
 | `play_list_subscription_offers` | read | mocked only | Subscription offers (state, phases, regions, tags) for one base plan, one subscription, or the whole app; `offerIds` reads chosen ones |
 | `play_list_one_time_products` | read | mocked only | One-time products with each purchase option's state, buy or rent, and a few prices; `productIds` reads chosen ones in full |
 | `play_list_one_time_product_offers` | read | mocked only | One-time product offers (discounted, pre-order, game reward) for one purchase option or one product; `offerIds` reads chosen ones |
-| `play_list_in_app_products` | read | mocked only | Managed products through the older `inappproducts` API, with status, default price, and titles |
-| `play_convert_region_prices` | read | mocked only | One price converted to every Play region using Google's exchange rates and pricing rules |
+| `play_list_in_app_products` | read | mocked only | Managed products through the older `inappproducts` API, with status, default price, and titles. Google may have switched this API off for the app; use `play_list_one_time_products` then |
+| `play_convert_region_prices` | read | mocked only | One price converted to every Play region using Google's exchange rates and pricing rules. Google may answer `FAILED_PRECONDITION` when the app cannot convert prices, for example with no payments profile |
 | `play_get_orders` | read | mocked only | One or several orders (up to 100): state, line items, price, tax, developer revenue, buyer country, refund and cancellation history |
 | `play_get_product_purchase` | read | mocked only | A one-time product purchase by token: state, acknowledgement, consumption, quantities, test flag (v2, or the older v1 with `api: v1`) |
 | `play_get_subscription_purchase` | read | mocked only | A subscription purchase by token: state, items, expiry, auto-renewal, price and plan changes, cancellation, pause, and the `etag` |
@@ -87,7 +87,7 @@ values without parsing it.
 | `play_manage_one_time_product` | write | mocked only | Create or update a one-time product (`allowMissing` creates), or delete it |
 | `play_manage_purchase_options` | write | mocked only | Activate, deactivate, or delete a one-time product's purchase options |
 | `play_manage_one_time_product_offer` | write | mocked only | Create or update, activate, deactivate, cancel, or delete one-time product offers |
-| `play_manage_in_app_product` | write | mocked only | Insert, patch, replace, or delete a managed product through the older `inappproducts` API |
+| `play_manage_in_app_product` | write | mocked only | Insert, patch, replace, or delete a managed product through the older `inappproducts` API. Google may have switched this API off for the app; use `play_manage_one_time_product` then |
 | `play_create_track` | write | mocked only | Create a closed testing track (`wear:` and `automotive:` names get that form factor) |
 | `play_upload_deobfuscation_file` | write | mocked only | Attach a ProGuard/R8 `mapping.txt` or a native symbols `.zip` to an uploaded version |
 | `play_manage_expansion_file` | write | mocked only | Upload an APK's main or patch `.obb`, or point it at another APK's file |
@@ -135,12 +135,31 @@ repeated. Every purchase, order, and external transaction write is a `POST` and 
 Account administration follows the same rule: inviting a user, granting, patching, and app
 signing are `POST` or `PATCH` and never retried; removing a user or a grant is a `DELETE` and is.
 
+A `DELETE` that fails transiently and then answers `404` on the retry does not fail the call,
+since the first attempt may have deleted the resource with only its response lost. It is not
+reported as a deletion either, because the resource may never have existed: the delete tools say
+it "was not found on a retry after a transient error: it was either deleted by the first attempt
+or did not exist", and set `deleteOutcome` to `notFoundOnRetry` (catalog and account tools) or
+list the affected ids in `notFoundOnRetry` (`play_delete_listings`, `play_delete_images`). A `404`
+on the first attempt is still an error.
+
+A tool call the host cancels still deletes the edit it opened: the cleanup is sent from outside
+the cancelled call and the call waits for it, so no draft edit is left behind.
+
+Numeric arguments are read strictly: a value that is not a finite number fails the call, and
+`maxResults` on `play_list_reviews` is clamped into its advertised range however large it is.
+A `packageName`, passed or defaulted from `GOOGLE_PLAY_PACKAGE_NAME`, must have the shape of an
+Android application ID: two or more segments joined by single dots, each starting with a letter
+and holding only letters, digits, and underscores (`com.example.app`).
+
 ### Android vitals
 
 The vitals tools call the **Play Developer Reporting API**
 (`playdeveloperreporting.googleapis.com`, scope `playdeveloperreporting`), which must be enabled
 in the service account's Cloud project; see [Server setup](server-setup.md#service-account-setup).
-A `403` from it comes back with that guidance.
+A `403` from it comes back with that guidance, except Google's refusal of a resource offered only
+to games (`… resource is only accessible to games`): `slowRenderingRate` is available only for
+apps categorised as games, and that refusal says so instead of suggesting a setup change.
 
 - Daily vitals are measured in `America/Los_Angeles` days, the only zone Google supports for them,
   and lag by a day or two. Each timeline tool first reads the metric set's freshness and ends the
@@ -158,8 +177,11 @@ A `403` from it comes back with that guidance.
 
 `play_api_get` sends one `GET` to a fixed host: `androidpublisher.googleapis.com` (paths under
 `/androidpublisher/v3/`) or, with `api: reporting`, `playdeveloperreporting.googleapis.com` (paths
-under `/v1beta1/`). It refuses absolute URLs, `.` and `..` segments, other prefixes, unfilled
-placeholders, and media downloads (`alt=media`, `…:download`). `{packageName}` is filled from the
+under `/v1beta1/`). It refuses absolute URLs, `.` and `..` segments, empty segments (including a
+trailing `/`), `;` anywhere, a percent-encoded letter, digit, `-`, `.`, `_`, or `~` (nothing needs
+one encoded), a package segment after `applications/` that is not a package name, other prefixes,
+unfilled placeholders, and media downloads (`alt=media`, `:download` on any segment).
+`{packageName}` is filled from the
 argument; a path with `{editId}` (as `/applications/<package>/edits/{editId}/…`) runs inside a
 throwaway edit that is always deleted, never committed. Bodies over 100,000 bytes are cut with a
 notice. It returns text only, with no `structuredContent`, so hosts that prefer structured output
@@ -252,6 +274,15 @@ write.
   ([June 2023 changes](https://android-developers.googleblog.com/2023/06/changes-to-google-play-developer-api-june-2023.html),
   [one-time products, July 2025](https://android-developers.googleblog.com/2025/07/new-tools-to-help-drive-success-for-one-time-products.html)).
   Its `maxResults` and `startIndex` are deprecated and ignored; the tool pages with `pageToken`.
+  Google can also switch `inappproducts` off for an app: every call then answers
+  `403 Please migrate to the new publishing API. (PERMISSION_DENIED)`. `play_list_in_app_products`
+  and `play_manage_in_app_product` answer that refusal by saying the older API is retired for the
+  app and naming `play_list_one_time_products` and `play_manage_one_time_product`, with Google's
+  sentence kept. Read one-time products with `play_list_one_time_products` first.
+- `play_convert_region_prices` sends Google's `ConvertRegionPricesRequest` (`price` as `Money`:
+  `currencyCode`, `units` as a decimal string, `nanos`). Google may answer
+  `400 … FAILED_PRECONDITION` when the app cannot convert prices, for example when the developer
+  account has no payments profile.
 
 Each Google method in this area is mapped to its tool in [API coverage](#api-coverage).
 
@@ -330,6 +361,13 @@ customers' purchase data and money are involved:
   voided subscription purchases. It returns 100 per page by default (at most 1,000).
 - `play_manage_subscription_purchase` `defer` takes `deferDays` (sent as Google's duration in
   seconds) and requires the subscription's `etag` from `play_get_subscription_purchase`.
+- **Missing financial permissions answer `401`, not `403`.** When the service account lacks the
+  Play Console financial permissions, the purchase and order calls (`play_get_orders`,
+  `play_get_product_purchase`, `play_get_subscription_purchase`, `play_list_voided_purchases`,
+  `play_get_external_transaction`, and the purchase write tools) answer
+  `401 … The current user has insufficient permissions to perform the requested operation.`
+  (seen on `play_list_voided_purchases`; the others presumably answer the same way). The key itself
+  is fine if other tools work with it; grant the permissions listed in [Server setup](server-setup.md).
 
 Each Google method in this area is mapped to its tool in [API coverage](#api-coverage).
 
@@ -363,11 +401,14 @@ the user's email address. None of it is edit-scoped: a change applies when Googl
   (`projects/…/locations/…/keyRings/…/cryptoKeys/…/cryptoKeyVersions/…`) must already grant Google
   Play's service account Decrypt and Sign. Certificates are read from local PEM files (at most
   65,536 bytes, with a `BEGIN CERTIFICATE` block) and the rotation lineage from the file
-  `apksigner rotate` writes (at most 1,048,576 bytes); both are sent base64-encoded. Neither an
+  `apksigner rotate` writes (at most 1,048,576 bytes); both are sent base64-encoded. No file is
+  opened or inspected until `confirm` is given: the refusal names the paths as passed, and reads
+  the same whether or not they exist. Neither an
   enrollment nor a rotation can be undone through this server.
 - **Personal data.** `play_list_users` returns the email addresses of everyone with access to the
   account. Email addresses are never logged (the path segment after `users/` is replaced) and an
   error from Google names one only as `u…@example.com`, even when Google's message repeats it.
+- `play_manage_user_grant` takes a draft app's numeric id in place of a package name.
 - Developer account ids and app package names in paths are percent-encoded as one segment, and
   an email address must look like one (one `@`, a domain with a dot, no `/`, `\`, `?`, `#`, `%`,
   `:`, or whitespace) before it is placed in a path.

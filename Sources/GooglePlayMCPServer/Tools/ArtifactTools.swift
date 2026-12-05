@@ -49,7 +49,8 @@ extension PlayTools {
             arguments: [
                 packageArgument,
                 .string("track", "Track name, e.g. production, beta, or wear:production.", required: true),
-            ]
+            ],
+            isReadOnly: true
         ) { arguments, client in
             let packageName = try arguments.packageName()
             let track = try arguments.require("track")
@@ -70,7 +71,8 @@ extension PlayTools {
                 packageArgument,
                 versionCodeArgument("Version code of the APK.", name: "apkVersionCode"),
                 .string("expansionFileType", "Only this type. Omit for both.", allowedValues: expansionFileTypes),
-            ]
+            ],
+            isReadOnly: true
         ) { arguments, client in
             let packageName = try arguments.packageName()
             let versionCode = try requiredInt(arguments, "apkVersionCode")
@@ -97,7 +99,8 @@ extension PlayTools {
                 .integer(
                     "limit", "Most APKs to return (1-\(maxGeneratedApks), default \(defaultGeneratedApks)).", minimum: 1,
                     maximum: maxGeneratedApks),
-            ]
+            ],
+            isReadOnly: true
         ) { arguments, client in
             let packageName = try arguments.packageName()
             let versionCode = try requiredInt(arguments, "versionCode")
@@ -119,7 +122,8 @@ extension PlayTools {
                 broken version) targeting one version code: id, status (draft, active, canceled, \
                 generation in progress or failed), targeting, times, and recovered device counts.
                 """,
-            arguments: [packageArgument, versionCodeArgument("Version code the recovery actions target.")]
+            arguments: [packageArgument, versionCodeArgument("Version code the recovery actions target.")],
+            isReadOnly: true
         ) { arguments, client in
             let packageName = try arguments.packageName()
             let versionCode = try requiredInt(arguments, "versionCode")
@@ -142,7 +146,8 @@ extension PlayTools {
                     "pageSize", "Configs per page (1-\(GooglePlayClient.deviceTierConfigsMaxPageSize), default the maximum).",
                     minimum: 1, maximum: GooglePlayClient.deviceTierConfigsMaxPageSize),
                 .string("pageToken", "nextPageToken from the previous call."),
-            ]
+            ],
+            isReadOnly: true
         ) { arguments, client in
             let packageName = try arguments.packageName()
             let output: ToolOutput.DeviceTierConfigs
@@ -177,7 +182,8 @@ extension PlayTools {
                 versionCodeArgument("Version code of the app bundle."),
                 .integer("variantId", "Read only this variant.", minimum: 0),
             ],
-            title: "List System APK Variants"
+            title: "List System APK Variants",
+            isReadOnly: true
         ) { arguments, client in
             let packageName = try arguments.packageName()
             let versionCode = try requiredInt(arguments, "versionCode")

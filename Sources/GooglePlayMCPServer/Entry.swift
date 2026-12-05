@@ -198,10 +198,20 @@ struct GooglePlayMCP {
             If the user asks to release or change a rollout, tell them to enable writes rather than \
             looking for a workaround.
             """
+        // A configured default that is not a package name is never repeated here: every call that
+        // relies on it fails instead, naming the variable.
         let package =
-            defaultPackageName.map {
-                "Every tool takes the app's packageName; when omitted it defaults to \($0)."
-            } ?? "Every tool takes the app's packageName (e.g. com.example.app)."
+            switch defaultPackageName {
+            case let name? where ToolArguments.isValidPackageName(name):
+                "Every tool takes the app's packageName; when omitted it defaults to \(name)."
+            case .some:
+                """
+                Every tool takes the app's packageName (e.g. com.example.app). GOOGLE_PLAY_PACKAGE_NAME is \
+                set but is not a valid package name, so pass packageName on every call.
+                """
+            case nil:
+                "Every tool takes the app's packageName (e.g. com.example.app)."
+            }
         return """
             Google Play Developer API tools. \(package)
             Start with play_release_overview: it returns tracks, rollout fractions, bundles, and APKs in one \
@@ -223,10 +233,11 @@ struct GooglePlayMCP {
             image counts per language in one call (pass language for one listing uncut); play_list_images \
             gives image ids; play_get_track_audience shows a track's tester Google Groups and countries.
             Product catalog: play_list_subscriptions (base plans, prices, offer counts), \
-            play_list_subscription_offers, play_list_one_time_products, play_list_one_time_product_offers, \
-            and play_list_in_app_products (the older inappproducts API) summarize; structuredContent has \
-            every price. play_convert_region_prices converts one price to every region. Catalog calls \
-            are not edit-scoped and open no edit.
+            play_list_subscription_offers, play_list_one_time_products, and play_list_one_time_product_offers \
+            summarize; structuredContent has every price. Read one-time products with \
+            play_list_one_time_products first; play_list_in_app_products uses the older inappproducts API, \
+            which Google may have switched off for the app. play_convert_region_prices converts one price \
+            to every region. Catalog calls are not edit-scoped and open no edit.
             Purchases: play_get_orders (one or several order ids), play_get_product_purchase and \
             play_get_subscription_purchase (by purchase token), play_list_voided_purchases (refunds and \
             chargebacks, at most 30 days back), and play_get_external_transaction. They return customer \

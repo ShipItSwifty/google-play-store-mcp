@@ -128,6 +128,10 @@ enum ToolOutput {
         let editId: String
         let allLanguages: Bool
         let deletedLanguages: [String]
+        /// Languages whose delete (with `allLanguages`, the one delete of every listing) a retry
+        /// after a transient error answered with 404: deleted by the first attempt, or never there.
+        /// Absent when every delete was confirmed.
+        var notFoundOnRetry: [String]? = nil
     }
 
     struct AppDetailsUpdate: Codable {
@@ -156,6 +160,9 @@ enum ToolOutput {
         let deletedImageIds: [String]
         /// What Play reported removing, for a delete-all.
         let deleted: [GooglePlayImage]?
+        /// Image ids whose delete a retry after a transient error answered with 404: deleted by the
+        /// first attempt, or never there. Absent when every delete was confirmed.
+        var notFoundOnRetry: [String]? = nil
     }
 
     struct TestersUpdate: Codable {

@@ -125,10 +125,11 @@ public struct GooglePlayUploadService: Sendable {
             return versionCode
         } catch {
             // An uncommitted edit lingers in the Play Console and blocks a human from starting
-            // their own, so a failed run cleans up after itself. Cleanup errors are discarded so
-            // they cannot mask the failure that actually matters.
+            // their own, so a failed run cleans up after itself, even when the failure is that the
+            // task was cancelled. Cleanup errors are discarded so they cannot mask the failure that
+            // actually matters.
             logger.info("Discarding Play Store edit \(edit.id) after a failed upload")
-            try? await client.deleteEdit(packageName: packageName, editId: edit.id)
+            try? await client.discardEdit(packageName: packageName, editId: edit.id)
             throw error
         }
     }

@@ -530,13 +530,20 @@ extension PlayTools {
         guard nanos % 1_000 == 0, let units = Int64(money.units ?? "0") else {
             throw GoogleAPIError.invalidConfiguration(reason: "refundAmount can have at most six decimal places.")
         }
-        let (micros, overflow) = units.multipliedReportingOverflow(by: 1_000_000)
-        guard !overflow, micros + Int64(nanos / 1_000) > 0 else {
+        // Both steps report overflow instead of trapping: the amount is the caller's text, and one
+        // just under Int64.max micros would otherwise crash the server on the addition.
+        let (wholeMicros, multiplyOverflow) = units.multipliedReportingOverflow(by: 1_000_000)
+        let (micros, addOverflow) = wholeMicros.addingReportingOverflow(Int64(nanos / 1_000))
+        guard !multiplyOverflow, !addOverflow else {
+            throw GoogleAPIError.invalidConfiguration(
+                reason: "refundAmount '\(money.decimal)' is too large to send as micros of a unit.")
+        }
+        guard micros > 0 else {
             throw GoogleAPIError.invalidConfiguration(reason: "refundAmount must be greater than zero.")
         }
         return .partial(
             refundId: refundId,
-            preTaxAmount: GooglePlayLegacyPrice(priceMicros: String(micros + Int64(nanos / 1_000)), currency: money.currencyCode))
+            preTaxAmount: GooglePlayLegacyPrice(priceMicros: String(micros), currency: money.currencyCode))
     }
 }
 

@@ -63,6 +63,13 @@ public enum GooglePlayJSON: Codable, Sendable, Equatable {
         return nil
     }
 
+    /// The number as an `Int`, truncated toward zero, or `nil` when it is not a number or does not
+    /// fit. `Int(_:)` traps on a value outside `Int`'s range, and a response is not trusted to
+    /// stay inside it.
+    var integerValue: Int? {
+        numberValue.flatMap { Int(exactly: $0.rounded(.towardZero)) }
+    }
+
     public var arrayValue: [GooglePlayJSON]? {
         if case .array(let value) = self { return value }
         return nil
@@ -152,7 +159,7 @@ public struct GooglePlayMoney: Codable, Sendable, Equatable {
         self.init(
             currencyCode: object["currencyCode"]?.stringValue,
             units: object["units"]?.stringValue,
-            nanos: object["nanos"]?.numberValue.map { Int($0) })
+            nanos: object["nanos"]?.integerValue)
     }
 
     /// Parses a non-negative decimal amount such as `4.99` into units and nanos, exactly.
@@ -187,7 +194,9 @@ public struct GooglePlayMoney: Codable, Sendable, Equatable {
         let rawNanos = nanos ?? 0
         let negative = rawUnits.hasPrefix("-") || rawNanos < 0
         let wholeDigits = rawUnits.hasPrefix("-") ? String(rawUnits.dropFirst()) : rawUnits
-        var fraction = String(format: "%09d", abs(rawNanos))
+        // Uses magnitude rather than abs(_:), which traps on Int.min.
+        let digits = String(rawNanos.magnitude)
+        var fraction = String(repeating: "0", count: max(0, 9 - digits.count)) + digits
         while fraction.count > 2, fraction.hasSuffix("0") { fraction.removeLast() }
         return "\(negative ? "-" : "")\(wholeDigits.isEmpty ? "0" : wholeDigits).\(fraction)"
     }
@@ -316,7 +325,7 @@ public struct GooglePlayBasePlan: GooglePlayJSONResource {
         case "prepaid": return "prepaid (no renewal)"
         case "installments":
             let renewal = typeConfig?["renewalType"]?.stringValue ?? "RENEWAL_TYPE_UNSPECIFIED"
-            let payments = typeConfig?["committedPaymentsCount"]?.numberValue.map { ", \(Int($0)) committed payments" } ?? ""
+            let payments = typeConfig?["committedPaymentsCount"]?.integerValue.map { ", \($0) committed payments" } ?? ""
             return "installments (\(renewal)\(payments))"
         default: return nil
         }
@@ -353,7 +362,7 @@ public struct GooglePlaySubscriptionOffer: GooglePlayJSONResource {
     /// Each phase's ISO 8601 duration and how many times it recurs, in order.
     public var phases: [(duration: String?, recurrenceCount: Int?)] {
         objects("phases").map { phase in
-            (phase["duration"]?.stringValue, phase["recurrenceCount"]?.numberValue.map { Int($0) })
+            (phase["duration"]?.stringValue, phase["recurrenceCount"]?.integerValue)
         }
     }
 
@@ -457,7 +466,8 @@ public struct GooglePlayLegacyPrice: Codable, Sendable, Equatable {
 ///
 /// Google steers new work to ``GooglePlayOneTimeProduct``: products converted to the newer model
 /// in the Play Console are managed only through `monetization.onetimeproducts`, and subscriptions
-/// are no longer supported here at all.
+/// are no longer supported here at all. Google can also switch the older API off for an app, after
+/// which every `inappproducts` call answers `403` asking to migrate to the new publishing API.
 public struct GooglePlayInAppProduct: GooglePlayJSONResource {
     public let json: [String: GooglePlayJSON]
 

@@ -48,7 +48,8 @@ extension PlayTools {
                     "pageSize", "How many users per page (1-\(maxUsersPageSize), default \(defaultUsersPageSize)).",
                     minimum: 1, maximum: maxUsersPageSize),
                 .string("pageToken", "nextPageToken from a previous call, for the next page."),
-            ]
+            ],
+            isReadOnly: true
         ) { arguments, client in
             let developerId = try developerId(arguments)
             let pageSize = try arguments.boundedInt("pageSize", default: defaultUsersPageSize, in: 1...maxUsersPageSize)

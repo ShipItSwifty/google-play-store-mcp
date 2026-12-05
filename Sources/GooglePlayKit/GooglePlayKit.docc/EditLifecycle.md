@@ -16,7 +16,9 @@ person from starting their own edit until it expires. GooglePlayKit therefore at
 ``GooglePlayClient/withReadOnlyEdit(packageName:_:)`` creates an edit, runs your closure, and
 deletes the edit on both the success and failure paths. It never commits. Every read helper goes
 through it. A deletion failure after a successful read is thrown to the caller. When the read
-itself fails, cleanup is best effort and its error cannot mask the original failure.
+itself fails, cleanup is best effort and its error cannot mask the original failure. The delete is
+sent even when the calling task has been cancelled, from a task the cancellation does not reach,
+and the call returns only once it has finished or failed.
 
 Each edit costs a create and a delete round trip. When you need several edit-scoped reads, do them
 inside one edit. ``GooglePlayClient/releaseOverview(packageName:)`` reads tracks, bundles, and APKs
@@ -30,16 +32,18 @@ print(overview.tracks)
 Reviews, review replies, and Data safety are not edit-scoped and open no edit.
 
 Edit deletion is retried on a transient failure, like every idempotent request. A `404` on a
-retried delete counts as success: an earlier attempt removed the edit and only its response was
-lost.
+retried delete does not throw: an earlier attempt may have removed the edit with only its response
+lost. The same `404` would answer a delete of something that never existed, so
+``GooglePlayClient/recordingDeleteOutcomes(_:)`` reports it as
+``GooglePlayDeleteOutcome/notFoundOnRetry`` rather than ``GooglePlayDeleteOutcome/deleted``.
 
 ### Writes
 
 ``GooglePlayUploadService/uploadAndRelease(aabPath:apkPath:track:releaseName:releaseNotes:status:userFraction:commitOptions:)``,
 the rollout helpers, and ``GooglePlayClient/promoteRelease(packageName:fromTrack:toTrack:versionCodes:status:userFraction:releaseName:releaseNotes:commitOptions:)``
 open their own edit, make their change, and commit. If any step fails, including the commit
-itself, they delete the edit before rethrowing. Cleanup errors are discarded so they cannot mask
-the failure that matters. ``GooglePlayClient/withCommittedEdit(packageName:options:_:)`` gives you
+itself, they delete the edit before rethrowing, a cancellation included. Cleanup errors are
+discarded so they cannot mask the failure that matters. ``GooglePlayClient/withCommittedEdit(packageName:options:_:)`` gives you
 the same guarantee for your own changes.
 
 A commit, by default, cancels changes already in Play review and resubmits them with yours. Pass

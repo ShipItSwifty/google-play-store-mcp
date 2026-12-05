@@ -43,7 +43,8 @@ extension PlayTools {
                 Values are Google's decimals verbatim; Google defines the rates as the share of distinct \
                 users affected. Reads the Play Developer Reporting API.
                 """,
-            arguments: [packageArgument, daysArgument, versionCodeArgument]
+            arguments: [packageArgument, daysArgument, versionCodeArgument],
+            isReadOnly: true
         ) { arguments, client in
             let packageName = try arguments.packageName()
             let days = try arguments.boundedInt("days", default: 7, in: 1...maxVitalsDays)
@@ -71,7 +72,8 @@ extension PlayTools {
                 Query one Android vitals metric set over the last N days Google has data for, \
                 optionally for one versionCode and broken down by one dimension (e.g. versionCode, \
                 deviceModel, apiLevel, countryCode). Metric sets: crashRate, anrRate, slowStartRate \
-                (always split by startType), slowRenderingRate (games only), excessiveWakeupRate, \
+                (always split by startType), slowRenderingRate (only for apps categorised as games; \
+                Google refuses it with a 403 for any other app), excessiveWakeupRate, \
                 stuckBackgroundWakelockRate, lmkRate (low-memory kills), bitmapMemoryUsage, \
                 anonRssAndSwapMemoryUsage, errorCount (always split by reportType). Not every \
                 dimension applies to every set: memory sets add processName and appState, errorCount \
@@ -89,7 +91,8 @@ extension PlayTools {
                 .integer(
                     "limit", "With a dimension, how many groups to return, largest first (1-100, default 25).",
                     minimum: 1, maximum: 100),
-            ]
+            ],
+            isReadOnly: true
         ) { arguments, client in
             let packageName = try arguments.packageName()
             guard
@@ -144,7 +147,8 @@ extension PlayTools {
                     allowedValues: ["errorReportCount", "distinctUsers"]),
                 .integer("limit", "How many issues to return (1-100, default 20).", minimum: 1, maximum: 100),
                 pageTokenArgument,
-            ]
+            ],
+            isReadOnly: true
         ) { arguments, client in
             let packageName = try arguments.packageName()
             let errorType = try arguments.choice("errorType", from: errorTypes.keys.sorted()).flatMap { errorTypes[$0] }
@@ -186,7 +190,8 @@ extension PlayTools {
                 daysArgument,
                 .integer("limit", "How many reports to return (1-20, default 5).", minimum: 1, maximum: 20),
                 pageTokenArgument,
-            ]
+            ],
+            isReadOnly: true
         ) { arguments, client in
             let packageName = try arguments.packageName()
             let issueId = try issueID(from: arguments.require("issueId"))
@@ -221,7 +226,8 @@ extension PlayTools {
                     minimum: 1, maximum: GooglePlayReportingClient.maxDays),
                 .integer("limit", "How many anomalies to return (1-100, default 20).", minimum: 1, maximum: 100),
                 pageTokenArgument,
-            ]
+            ],
+            isReadOnly: true
         ) { arguments, client in
             let packageName = try arguments.packageName()
             let days = try arguments.optionalInt("days")

@@ -70,7 +70,11 @@ public actor WorkloadIdentityFederationClient: Sendable {
     ///     ``GoogleServiceAccountJWTGenerator/Scope/cloudPlatform``; pass
     ///     ``GoogleServiceAccountJWTGenerator/Scope/androidPublisher`` to call the Play
     ///     Developer API, which does not accept `cloud-platform` tokens.
-    ///   - session: Overridable for tests; defaults to `.shared`.
+    ///   - session: The session the token exchanges are sent through; defaults to `.shared`.
+    ///  On Linux (swift-corelibs-foundation) its delegate queue must be serial, as it is for
+    ///  `URLSession.shared` and a session from `URLSession(configuration:)`; with a concurrent
+    ///  delegate queue, Foundation can terminate the process when a request is cancelled as it
+    ///  completes. Apple platforms are not affected.
     public init(
         provider: String,
         serviceAccountEmail: String,

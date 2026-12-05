@@ -72,7 +72,11 @@ public actor GoogleServiceAccountJWTGenerator: Sendable {
     /// - Parameters:
     ///   - credentials: The parsed service-account key.
     ///   - scope: The OAuth2 scope to request. Defaults to ``Scope/androidPublisher``.
-    ///   - session: Overridable for tests; defaults to `.shared`.
+    ///   - session: The session the token request is sent through; defaults to `.shared`.
+    ///  On Linux (swift-corelibs-foundation) its delegate queue must be serial, as it is for
+    ///  `URLSession.shared` and a session from `URLSession(configuration:)`; with a concurrent
+    ///  delegate queue, Foundation can terminate the process when a request is cancelled as it
+    ///  completes. Apple platforms are not affected.
     public init(
         credentials: GoogleServiceAccountCredentials,
         scope: Scope = .androidPublisher,

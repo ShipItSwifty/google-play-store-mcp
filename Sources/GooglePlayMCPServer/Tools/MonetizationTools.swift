@@ -50,7 +50,8 @@ extension PlayTools {
                 catalogPageSizeArgument("subscriptions", default: 20),
                 catalogPageTokenArgument,
                 .boolean("includeOfferCounts", "Count each base plan's offers (default true; one extra read per 1000 offers)."),
-            ]
+            ],
+            isReadOnly: true
         ) { arguments, client in
             let packageName = try arguments.packageName()
             let productIds = try arguments.stringList("productIds")
@@ -100,7 +101,8 @@ extension PlayTools {
                 .stringArray("offerIds", "Read only these offers (needs productId and basePlanId)."),
                 catalogPageSizeArgument("offers", default: 50),
                 catalogPageTokenArgument,
-            ]
+            ],
+            isReadOnly: true
         ) { arguments, client in
             let packageName = try arguments.packageName()
             let productId = arguments.string("productId") ?? GooglePlayClient.allParents
@@ -145,15 +147,17 @@ extension PlayTools {
             description: """
                 List the app's one-time products (the current one-time product API), paged: each one's \
                 title and purchase options with their id, state, buy or rent, how many regional prices, \
-                and a few of them. Pass productIds to read specific products in full. Products still \
-                managed through the older API appear in play_list_in_app_products.
+                and a few of them. Pass productIds to read specific products in full. Start here for \
+                one-time products; products still managed through the older API appear in \
+                play_list_in_app_products, which Google may have switched off for the app.
                 """,
             arguments: [
                 packageArgument,
                 .stringArray("productIds", "Read only these products, in full (1-\(GooglePlayClient.monetizationBatchLimit))."),
                 catalogPageSizeArgument("products", default: 20),
                 catalogPageTokenArgument,
-            ]
+            ],
+            isReadOnly: true
         ) { arguments, client in
             let packageName = try arguments.packageName()
             let productIds = try arguments.stringList("productIds")
@@ -194,7 +198,8 @@ extension PlayTools {
                 .stringArray("offerIds", "Read only these offers (needs productId and purchaseOptionId)."),
                 catalogPageSizeArgument("offers", default: 50),
                 catalogPageTokenArgument,
-            ]
+            ],
+            isReadOnly: true
         ) { arguments, client in
             let packageName = try arguments.packageName()
             let productId = arguments.string("productId") ?? GooglePlayClient.allParents
@@ -234,13 +239,16 @@ extension PlayTools {
                 at a time (Google sets the page size): each product's SKU, status, default price, how many \
                 regional prices, and title. Pass skus to read specific products in full. Prefer \
                 play_list_one_time_products: products converted to the newer one-time product model are \
-                managed only there, and subscriptions are no longer supported by this older API.
+                managed only there, subscriptions are no longer supported by this older API, and Google \
+                may have switched this API off for the app (a 403 asking to migrate to the new publishing \
+                API), in which case use play_list_one_time_products instead.
                 """,
             arguments: [
                 packageArgument,
                 .stringArray("skus", "Read only these products (1-\(GooglePlayClient.monetizationBatchLimit))."),
                 catalogPageTokenArgument,
-            ]
+            ],
+            isReadOnly: true
         ) { arguments, client in
             let packageName = try arguments.packageName()
             let skus = try arguments.stringList("skus")
@@ -251,13 +259,18 @@ extension PlayTools {
                     throw GoogleAPIError.invalidConfiguration(reason: "Pass skus or pageToken, not both.")
                 }
                 let play = try client()
-                page = GooglePlayCatalogPage(
-                    items: skus.count == 1
-                        ? [try await play.getInAppProduct(packageName: packageName, sku: skus[0])]
-                        : try await play.getInAppProducts(packageName: packageName, skus: skus),
-                    nextPageToken: nil)
+                page = try await withLegacyInAppProductsGuidance {
+                    GooglePlayCatalogPage(
+                        items: skus.count == 1
+                            ? [try await play.getInAppProduct(packageName: packageName, sku: skus[0])]
+                            : try await play.getInAppProducts(packageName: packageName, skus: skus),
+                        nextPageToken: nil)
+                }
             } else {
-                page = try await client().listInAppProducts(packageName: packageName, pageToken: pageToken)
+                let play = try client()
+                page = try await withLegacyInAppProductsGuidance {
+                    try await play.listInAppProducts(packageName: packageName, pageToken: pageToken)
+                }
             }
             let output = ToolOutput.InAppProducts(
                 packageName: packageName, api: "inappproducts", inAppProducts: page.items, nextPageToken: page.nextPageToken)
@@ -271,7 +284,9 @@ extension PlayTools {
                 country's pricing patterns, as the Play Console does. Reads only: nothing changes. Returns \
                 the regions version the prices belong to (pass it as regionsVersion when writing them) and \
                 the USD and EUR prices for other regions. The text shows the largest markets, or the \
-                regions asked for; structuredContent has every region.
+                regions asked for; structuredContent has every region. Google may answer \
+                FAILED_PRECONDITION when the app cannot convert prices, for example when the developer \
+                account has no payments profile.
                 """,
             arguments: [
                 packageArgument,
@@ -279,7 +294,8 @@ extension PlayTools {
                 .string("currencyCode", "ISO 4217 currency of price, e.g. USD.", required: true),
                 .string("productTaxCategoryCode", "Product tax category the price applies to. Omit for the default category."),
                 .stringArray("regions", "Region codes to show in the text, e.g. [\"US\",\"DE\"]. Omit for the largest markets."),
-            ]
+            ],
+            isReadOnly: true
         ) { arguments, client in
             let packageName = try arguments.packageName()
             let price = try GooglePlayMoney.parse(
@@ -308,6 +324,40 @@ extension PlayTools {
             throw GoogleAPIError.invalidConfiguration(reason: "A \(name) appears more than once.")
         }
         for id in ids { _ = try GooglePlayClient.monetizationSegment(id, name: name) }
+    }
+
+    /// The stable part of Google's refusal when it has switched the older `inappproducts` API off
+    /// for an app (`403 … Please migrate to the new publishing API.`), lowercased.
+    static let legacyInAppProductsRetiredMarker = "migrate to the new publishing api"
+
+    /// Runs `body`, which calls only the older `inappproducts` API, and replaces Google's refusal
+    /// of that API with one that says what happened and which tools to use instead.
+    static func withLegacyInAppProductsGuidance<T>(_ body: () async throws -> T) async throws -> T {
+        do {
+            return try await body()
+        } catch let error as GoogleAPIError {
+            throw legacyInAppProductsGuidance(error)
+        }
+    }
+
+    /// `error` explained, when it is Google's `403` saying the older in-app products API is retired
+    /// for this app; any other error unchanged. Google's own sentence is kept in the message.
+    static func legacyInAppProductsGuidance(_ error: GoogleAPIError) -> GoogleAPIError {
+        guard case .apiError(let status, let body) = error, status == 403 else { return error }
+        let envelope = try? JSONDecoder().decode(GooglePlayJSON.self, from: Data(body.utf8))
+        let googleError = envelope?["error"]
+        let message =
+            googleError?["message"]?.stringValue.map { message in
+                googleError?["status"]?.stringValue.map { "\(message) (\($0))" } ?? message
+            } ?? body.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard message.lowercased().contains(legacyInAppProductsRetiredMarker) else { return error }
+        return .apiError(
+            statusCode: status,
+            body: """
+                Google has retired the older in-app products API (inappproducts) for this app, so it \
+                refuses this call. Use play_list_one_time_products to read one-time products and \
+                play_manage_one_time_product to change them instead. Google's message: \(message)
+                """)
     }
 
     /// The offer counts for a subscription list, or `nil` when Google refuses the offer read; the

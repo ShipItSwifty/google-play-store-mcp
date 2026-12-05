@@ -12,6 +12,7 @@ public enum GooglePlayVitalsMetricSet: String, Codable, Sendable, CaseIterable {
     case crashRate
     case anrRate
     case slowStartRate
+    /// Available only for apps categorised as games; Google refuses it for any other app.
     case slowRenderingRate
     case excessiveWakeupRate
     case stuckBackgroundWakelockRate

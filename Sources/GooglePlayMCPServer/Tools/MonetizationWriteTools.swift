@@ -118,11 +118,16 @@ extension PlayTools {
                     arguments, "confirmDelete",
                     "This permanently deletes subscription '\(productId)' of \(packageName). Google allows it only for a "
                         + "subscription that never had a published base plan.")
-                try await client().deleteSubscription(packageName: packageName, productId: productId)
+                let outcome = try await deleteOutcome {
+                    try await client().deleteSubscription(packageName: packageName, productId: productId)
+                }
+                let text = deletionText(
+                    outcome, confirmed: "Deleted subscription \(productId) of \(packageName).",
+                    subject: "Subscription \(productId) of \(packageName)")
                 return try .rendered(
-                    "Deleted subscription \(productId) of \(packageName). \(appliedImmediately)",
+                    "\(text) \(appliedImmediately)",
                     structured: ToolOutput.CatalogWrite(
-                        packageName: packageName, resource: "subscription", action: action, ids: ids))
+                        packageName: packageName, resource: "subscription", action: action, ids: ids, deleteOutcome: outcome))
             }
         },
 
@@ -184,10 +189,16 @@ extension PlayTools {
                 try rejectUnused(arguments, action: action, allowed: ["productId", "basePlanId", "confirmDelete"])
                 try requireConfirmation(
                     arguments, "confirmDelete", "This permanently deletes \(name). Google allows it only for a draft base plan.")
-                try await client().deleteBasePlan(packageName: packageName, productId: productId, basePlanId: basePlanId)
+                let outcome = try await deleteOutcome {
+                    try await client().deleteBasePlan(packageName: packageName, productId: productId, basePlanId: basePlanId)
+                }
+                let text = deletionText(
+                    outcome, confirmed: "Deleted \(name).",
+                    subject: "Base plan '\(basePlanId)' of subscription '\(productId)' (\(packageName))")
                 return try .rendered(
-                    "Deleted \(name). \(appliedImmediately)",
-                    structured: ToolOutput.CatalogWrite(packageName: packageName, resource: "basePlan", action: action, ids: ids))
+                    "\(text) \(appliedImmediately)",
+                    structured: ToolOutput.CatalogWrite(
+                        packageName: packageName, resource: "basePlan", action: action, ids: ids, deleteOutcome: outcome))
             default:
                 try rejectUnused(
                     arguments, action: action,
@@ -302,9 +313,15 @@ extension PlayTools {
                 try rejectUnused(arguments, action: action, allowed: Set(base + ["confirmDelete"]))
                 try requireConfirmation(
                     arguments, "confirmDelete", "This permanently deletes \(name). Google allows it only for a draft offer.")
-                try await client().deleteSubscriptionOffer(
-                    packageName: packageName, productId: productId, basePlanId: basePlanId, offerId: offerId)
-                return try .rendered("Deleted \(name). \(appliedImmediately)", structured: output)
+                let outcome = try await deleteOutcome {
+                    try await client().deleteSubscriptionOffer(
+                        packageName: packageName, productId: productId, basePlanId: basePlanId, offerId: offerId)
+                }
+                output.deleteOutcome = outcome
+                let text = deletionText(
+                    outcome, confirmed: "Deleted \(name).",
+                    subject: "Offer '\(offerId)' of base plan '\(basePlanId)' of subscription '\(productId)' (\(packageName))")
+                return try .rendered("\(text) \(appliedImmediately)", structured: output)
             }
             output.subscriptionOffer = saved
             return try .rendered(
@@ -352,11 +369,17 @@ extension PlayTools {
                 try requireConfirmation(
                     arguments, "confirmDelete",
                     "This permanently deletes one-time product '\(productId)' of \(packageName) and its purchase options.")
-                try await client().deleteOneTimeProduct(packageName: packageName, productId: productId, latencyTolerance: tolerance)
+                let outcome = try await deleteOutcome {
+                    try await client().deleteOneTimeProduct(
+                        packageName: packageName, productId: productId, latencyTolerance: tolerance)
+                }
+                let text = deletionText(
+                    outcome, confirmed: "Deleted one-time product \(productId) of \(packageName).",
+                    subject: "One-time product \(productId) of \(packageName)")
                 return try .rendered(
-                    "Deleted one-time product \(productId) of \(packageName). \(appliedImmediately)",
+                    "\(text) \(appliedImmediately)",
                     structured: ToolOutput.CatalogWrite(
-                        packageName: packageName, resource: "oneTimeProduct", action: action, ids: ids))
+                        packageName: packageName, resource: "oneTimeProduct", action: action, ids: ids, deleteOutcome: outcome))
             }
             try rejectUnused(
                 arguments, action: action,
@@ -570,7 +593,9 @@ extension PlayTools {
                 (inappproducts). Takes effect immediately (not edit-scoped, no commit). insert creates; \
                 patch changes the fields body sets; update replaces the whole product (allowMissing creates \
                 it). delete needs confirmDelete. Prefer play_manage_one_time_product: products converted to \
-                the newer model can only be managed there, and this API no longer handles subscriptions.
+                the newer model can only be managed there, this API no longer handles subscriptions, and \
+                Google may have switched it off for the app (a 403 asking to migrate to the new publishing \
+                API), in which case use play_manage_one_time_product instead.
                 """,
             arguments: [
                 packageArgument,
@@ -601,10 +626,19 @@ extension PlayTools {
                 let tolerance = try latencyTolerance(arguments)
                 try requireConfirmation(
                     arguments, "confirmDelete", "This permanently deletes in-app product '\(sku)' of \(packageName).")
-                try await client().deleteInAppProduct(packageName: packageName, sku: sku, latencyTolerance: tolerance)
+                let play = try client()
+                let outcome = try await deleteOutcome {
+                    try await withLegacyInAppProductsGuidance {
+                        try await play.deleteInAppProduct(packageName: packageName, sku: sku, latencyTolerance: tolerance)
+                    }
+                }
+                let text = deletionText(
+                    outcome, confirmed: "Deleted in-app product \(sku) of \(packageName).",
+                    subject: "In-app product \(sku) of \(packageName)")
                 return try .rendered(
-                    "Deleted in-app product \(sku) of \(packageName). \(appliedImmediately)",
-                    structured: ToolOutput.CatalogWrite(packageName: packageName, resource: "inAppProduct", action: action, ids: ids))
+                    "\(text) \(appliedImmediately)",
+                    structured: ToolOutput.CatalogWrite(
+                        packageName: packageName, resource: "inAppProduct", action: action, ids: ids, deleteOutcome: outcome))
             }
             let allowed: Set<String> =
                 switch action {
@@ -619,19 +653,20 @@ extension PlayTools {
             let tolerance = try latencyTolerance(arguments)
             let allowMissing = try arguments.bool("allowMissing")
             let play = try client()
-            let saved: GooglePlayInAppProduct
-            switch action {
-            case "insert":
-                saved = try await play.insertInAppProduct(
-                    packageName: packageName, product: product, autoConvertMissingPrices: autoConvert)
-            case "patch":
-                saved = try await play.patchInAppProduct(
-                    packageName: packageName, sku: sku, product: product, autoConvertMissingPrices: autoConvert,
-                    latencyTolerance: tolerance)
-            default:
-                saved = try await play.updateInAppProduct(
-                    packageName: packageName, sku: sku, product: product, allowMissing: allowMissing,
-                    autoConvertMissingPrices: autoConvert, latencyTolerance: tolerance)
+            let saved: GooglePlayInAppProduct = try await withLegacyInAppProductsGuidance {
+                switch action {
+                case "insert":
+                    try await play.insertInAppProduct(
+                        packageName: packageName, product: product, autoConvertMissingPrices: autoConvert)
+                case "patch":
+                    try await play.patchInAppProduct(
+                        packageName: packageName, sku: sku, product: product, autoConvertMissingPrices: autoConvert,
+                        latencyTolerance: tolerance)
+                default:
+                    try await play.updateInAppProduct(
+                        packageName: packageName, sku: sku, product: product, allowMissing: allowMissing,
+                        autoConvertMissingPrices: autoConvert, latencyTolerance: tolerance)
+                }
             }
             let summary = render(
                 inAppProducts: ToolOutput.InAppProducts(

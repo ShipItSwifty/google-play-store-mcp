@@ -408,7 +408,11 @@ struct MonetizationReadToolTests {
         let request = try #require(log.last)
         #expect(request.method == "POST")
         #expect(request.path == "\(app)/pricing:convertRegionPrices")
+        // ConvertRegionPricesRequest is {price: Money, productTaxCategoryCode?}; Money's units is an
+        // int64 sent as a string, nanos an int32. Nothing else is sent when no tax category is given.
+        #expect(try request.json().keys.sorted() == ["price"])
         let price = try #require(try request.json()["price"] as? [String: Any])
+        #expect(price.keys.sorted() == ["currencyCode", "nanos", "units"])
         #expect(price["units"] as? String == "4")
         #expect(price["nanos"] as? Int == 990_000_000)
         #expect(price["currencyCode"] as? String == "USD")
@@ -930,5 +934,96 @@ struct MonetizationWriteToolTests {
         #expect(PlayTools.isRFC3339("2026-01-01T00:00:00.250Z"))
         #expect(PlayTools.isRFC3339("2026-01-01T00:00:00+02:00"))
         #expect(!PlayTools.isRFC3339("2026-01-01"))
+    }
+}
+
+/// Google's refusal when it has switched the older in-app products API off for an app.
+private let migrateRefusal =
+    #"{"error":{"code":403,"message":"Please migrate to the new publishing API.","status":"PERMISSION_DENIED"}}"#
+
+@Suite("Retired in-app products API", .serialized)
+struct LegacyInAppProductsRefusalTests {
+
+    /// Answers every `inappproducts` request with `status` and `body`, and everything else as usual.
+    private func refusing(_ log: CatalogLog, status: Int = 403, body: String = migrateRefusal) -> PlayTools.ClientProvider {
+        catalogProvider(log) { $0.path.contains("/inappproducts") ? (status, body) : nil }
+    }
+
+    private func expectGuidance(_ message: String?, original: String = "Please migrate to the new publishing API.") {
+        #expect(message?.contains("Google API error (403)") == true)
+        #expect(message?.contains("Google has retired the older in-app products API (inappproducts) for this app") == true)
+        #expect(message?.contains("play_list_one_time_products") == true)
+        #expect(message?.contains("play_manage_one_time_product ") == true)
+        #expect(message?.contains(original) == true)
+    }
+
+    @Test("play_list_in_app_products says what to use instead, keeping Google's sentence")
+    func listRefused() async throws {
+        let log = CatalogLog()
+        let listed = await failure("play_list_in_app_products", [:], provider: refusing(log))
+        expectGuidance(listed, original: "Please migrate to the new publishing API. (PERMISSION_DENIED)")
+        let one = await failure("play_list_in_app_products", ["skus": .array([.string("coins_legacy")])], provider: refusing(log))
+        expectGuidance(one)
+        let several = await failure(
+            "play_list_in_app_products", ["skus": .array([.string("a"), .string("b")])], provider: refusing(log))
+        expectGuidance(several)
+        #expect(log.all.count == 3)
+    }
+
+    @Test("play_manage_in_app_product says what to use instead for every action", arguments: ["insert", "patch", "update", "delete"])
+    func manageRefused(action: String) async throws {
+        let log = CatalogLog()
+        var arguments: [String: Value] = ["action": .string(action), "sku": .string("coins_legacy")]
+        if action == "delete" {
+            arguments["confirmDelete"] = .bool(true)
+        } else {
+            arguments["body"] = .string(#"{"status":"active","purchaseType":"managedUser"}"#)
+        }
+        expectGuidance(await failure("play_manage_in_app_product", arguments, provider: refusing(log)))
+        #expect(log.all.count == 1)
+    }
+
+    @Test("the match ignores case and also reads a body that is not Google's JSON envelope")
+    func matchIgnoresCase() async throws {
+        let shouted = await failure(
+            "play_list_in_app_products", [:],
+            provider: refusing(
+                CatalogLog(), body: #"{"error":{"message":"PLEASE MIGRATE TO THE NEW PUBLISHING API."}}"#))
+        expectGuidance(shouted, original: "PLEASE MIGRATE TO THE NEW PUBLISHING API.")
+        let plain = await failure(
+            "play_list_in_app_products", [:], provider: refusing(CatalogLog(), body: "Please migrate to the new publishing API."))
+        expectGuidance(plain)
+    }
+
+    @Test("other refusals, other statuses, and other tools are left as Google sent them")
+    func otherErrorsUnchanged() async throws {
+        let denied = await failure(
+            "play_list_in_app_products", [:],
+            provider: refusing(
+                CatalogLog(), body: #"{"error":{"message":"The caller does not have permission","status":"PERMISSION_DENIED"}}"#))
+        #expect(denied == "Google API error (403): The caller does not have permission (PERMISSION_DENIED)")
+
+        let unauthorized = await failure("play_list_in_app_products", [:], provider: refusing(CatalogLog(), status: 401))
+        #expect(unauthorized == "Google API error (401): Please migrate to the new publishing API. (PERMISSION_DENIED)")
+
+        let otherTool = await failure(
+            "play_list_one_time_products", [:],
+            provider: catalogProvider(CatalogLog()) { $0.path.contains("/oneTimeProducts") ? (403, migrateRefusal) : nil })
+        #expect(otherTool == "Google API error (403): Please migrate to the new publishing API. (PERMISSION_DENIED)")
+    }
+
+    @Test("legacyInAppProductsGuidance leaves errors that are not Google's refusal alone")
+    func guidanceHelper() {
+        let config = GoogleAPIError.invalidConfiguration(reason: "migrate to the new publishing API")
+        guard case .invalidConfiguration = PlayTools.legacyInAppProductsGuidance(config) else {
+            Issue.record("expected the configuration error back")
+            return
+        }
+        guard case .apiError(403, let body) = PlayTools.legacyInAppProductsGuidance(.apiError(statusCode: 403, body: migrateRefusal))
+        else {
+            Issue.record("expected a 403")
+            return
+        }
+        #expect(body.hasPrefix("Google has retired the older in-app products API"))
     }
 }

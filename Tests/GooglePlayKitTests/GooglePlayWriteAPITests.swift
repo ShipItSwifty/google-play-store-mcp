@@ -153,6 +153,53 @@ struct GooglePlayRetryTests {
         #expect(MockURLProtocol.requests(for: sessionID).count == 2)
     }
 
+    @Test("a DELETE answered 404 on a retry is recorded as not found on retry, not as a deletion")
+    func deleteOutcomeAfterRetry() async throws {
+        let attempts = Mutex(0)
+        let (client, sessionID) = makeClient { _ in
+            let attempt = attempts.withLock { count in
+                count += 1
+                return count
+            }
+            return attempt == 1 ? .error(statusCode: 503) : .error(statusCode: 404)
+        }
+        let (_, outcomes) = try await GooglePlayClient.recordingDeleteOutcomes {
+            try await client.deleteSubscription(packageName: "com.example.app", productId: "premium")
+        }
+        #expect(outcomes == [.notFoundOnRetry])
+        #expect(MockURLProtocol.requests(for: sessionID).count == 2)
+    }
+
+    @Test("a DELETE answered 2xx is recorded as deleted, and a first-attempt 404 still throws")
+    func deleteOutcomeConfirmed() async throws {
+        let (client, _) = makeClient { _ in .empty() }
+        let (_, outcomes) = try await GooglePlayClient.recordingDeleteOutcomes {
+            try await client.deleteSubscription(packageName: "com.example.app", productId: "premium")
+            try await client.delete("/applications/com.example.app/inappproducts/coins")
+        }
+        #expect(outcomes == [.deleted, .deleted])
+
+        let (missing, _) = makeClient { _ in .error(statusCode: 404) }
+        await #expect(throws: GoogleAPIError.self) {
+            _ = try await GooglePlayClient.recordingDeleteOutcomes {
+                try await missing.deleteSubscription(packageName: "com.example.app", productId: "premium")
+            }
+        }
+    }
+
+    @Test("the edit cleanup of a read is not recorded as a deletion the caller asked for")
+    func editCleanupNotRecorded() async throws {
+        let (client, _) = makeClient { request in
+            if request.httpMethod == "POST" { return .json(#"{"id":"e1"}"#) }
+            if request.httpMethod == "DELETE" { return .empty() }
+            return .json("{}")
+        }
+        let (_, outcomes) = try await GooglePlayClient.recordingDeleteOutcomes {
+            try await client.listTracks(packageName: "com.example.app")
+        }
+        #expect(outcomes.isEmpty)
+    }
+
     @Test("a DELETE that 404s on its first attempt still fails")
     func deleteNotFoundFirstTimeFails() async throws {
         let (client, _) = makeClient { _ in .error(statusCode: 404) }
