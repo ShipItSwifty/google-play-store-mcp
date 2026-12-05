@@ -80,7 +80,7 @@ public actor GoogleServiceAccountJWTGenerator: Sendable {
     ) {
         self.credentials = credentials
         self.scope = scope
-        self.transport = { request in try await session.data(for: request) }
+        self.transport = { request in try await session.cancellationSafeData(for: request) }
     }
 
     /// Creates a generator with an injected transport, bypassing `URLSession` entirely.

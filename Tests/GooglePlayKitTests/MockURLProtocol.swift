@@ -14,6 +14,8 @@ struct MockHTTPResponse: Sendable {
     var headers: [String: String] = [:]
     /// When set, the request is answered with a `302` to this URL instead of `statusCode`/`body`.
     var redirect: URL? = nil
+    /// When set, the request is never answered: it ends only when its task is cancelled.
+    var stalls = false
 
     static func json(_ json: String, statusCode: Int = 200) -> MockHTTPResponse {
         MockHTTPResponse(statusCode: statusCode, body: Data(json.utf8))
@@ -21,6 +23,11 @@ struct MockHTTPResponse: Sendable {
 
     static func failure() -> MockHTTPResponse {
         MockHTTPResponse(statusCode: 0, body: Data(), transportError: URLError(.timedOut))
+    }
+
+    /// A request that stays in flight until cancelled.
+    static func stall() -> MockHTTPResponse {
+        MockHTTPResponse(statusCode: 0, body: Data(), stalls: true)
     }
 
     static func empty(statusCode: Int = 204) -> MockHTTPResponse {
@@ -143,6 +150,9 @@ final class MockURLProtocol: URLProtocol, @unchecked Sendable {
         }
 
         let mock = handler(request)
+        if mock.stalls {
+            return
+        }
         if let error = mock.transportError {
             client?.urlProtocol(self, didFailWithError: error)
             return

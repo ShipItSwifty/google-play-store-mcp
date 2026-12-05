@@ -140,6 +140,11 @@ Extracted from [ShipItSwifty](https://github.com/ShipItSwifty/shipitswifty), whi
     (`check-plugin.py` fails if they do). Each call also needs `confirm: true`, and its refusal
     names the email address or app and the exact change. `play_list_users` is a read and needs no
     switch. The app signing tool applies only to self-hosted Cloud KMS keys and says so.
+22. **Requests go through the cancellation-safe helper.** Send with `cancellationSafeData(for:)` or
+    `cancellationSafeUpload(for:fromFile:)` (`GoogleAuthKit/CancellationSafeRequest.swift`), never
+    `session.data(for:)`, and never call `task.cancel()` inside an `onCancel`
+    (`CancellationSafeRequest.cancel(_:)`): on Linux, swift-corelibs-foundation's async methods
+    deadlock when a request is cancelled as it completes, which `async let` and task groups do.
 
 ## MCP SDK and protocol
 

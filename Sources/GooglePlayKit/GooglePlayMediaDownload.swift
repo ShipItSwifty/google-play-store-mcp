@@ -139,7 +139,9 @@ extension GooglePlayClient {
                     task.resume()
                 }
             } onCancel: {
-                task.cancel()
+                // Never `task.cancel()` here: on swift-corelibs-foundation it waits on the
+                // session's work queue while the runtime holds this task's status lock.
+                CancellationSafeRequest.cancel(task)
             }
             try Self.moveDownload(from: temporary, to: destination, overwrite: overwrite)
             downloadLogger.info("Downloaded \(transferred.byteCount) bytes from \(loggable) to \(destination.lastPathComponent)")
@@ -198,6 +200,9 @@ final class MediaDownloadDelegate: NSObject, URLSessionDataDelegate, Sendable {
         var failure: GoogleAPIError?
         var refusedRedirect: String?
         var continuation: CheckedContinuation<MediaTransfer, any Error>?
+        /// The result of a transfer that completed before ``start(_:)`` stored a continuation,
+        /// as one cancelled before it began can.
+        var outcome: Result<MediaTransfer, GoogleAPIError>?
     }
 
     private let state: Mutex<State>
@@ -212,8 +217,19 @@ final class MediaDownloadDelegate: NSObject, URLSessionDataDelegate, Sendable {
         self.path = path
     }
 
+    /// Hands over the continuation the transfer's result resumes, resuming it at once when the
+    /// transfer has already completed.
     func start(_ continuation: CheckedContinuation<MediaTransfer, any Error>) {
-        state.withLock { $0.continuation = continuation }
+        let finished: Result<MediaTransfer, GoogleAPIError>? = state.withLock { state in
+            guard let outcome = state.outcome else {
+                state.continuation = continuation
+                return nil
+            }
+            return outcome
+        }
+        if let finished {
+            continuation.resume(with: finished.mapError { $0 as any Error })
+        }
     }
 
     func urlSession(
@@ -277,44 +293,53 @@ final class MediaDownloadDelegate: NSObject, URLSessionDataDelegate, Sendable {
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: (any Error)?) {
         let http = task.response as? HTTPURLResponse
         let finalURL = http?.url ?? task.currentRequest?.url
-        let (continuation, outcome): (CheckedContinuation<MediaTransfer, any Error>?, Result<MediaTransfer, GoogleAPIError>) =
+        let resumable: (CheckedContinuation<MediaTransfer, any Error>, Result<MediaTransfer, GoogleAPIError>)? =
             state.withLock { state in
                 try? state.handle?.close()
                 state.handle = nil
-                let continuation = state.continuation
+                let settled = outcome(of: &state, error: error, http: http, finalURL: finalURL)
+                // Settled under the same lock `start(_:)` takes, so the result is either handed
+                // to a stored continuation or kept for the one `start(_:)` is about to store.
+                guard let continuation = state.continuation else {
+                    state.outcome = settled
+                    return nil
+                }
                 state.continuation = nil
-                if let failure = state.failure { return (continuation, .failure(failure)) }
-                if let refused = state.refusedRedirect {
-                    return (
-                        continuation,
-                        .failure(
-                            .apiError(
-                                statusCode: http?.statusCode ?? 0,
-                                body: "Google redirected the download of \(path) to \(refused), which is not a Google host; "
-                                    + "the redirect was refused and nothing was written."))
-                    )
-                }
-                if let error {
-                    let reason = "Download of \(path) failed: \(error.localizedDescription)"
-                    return (continuation, .failure(.apiError(statusCode: 0, body: reason)))
-                }
-                guard let http else {
-                    return (continuation, .failure(.apiError(statusCode: 0, body: "No HTTP response received for '\(path)'")))
-                }
-                guard (200...299).contains(http.statusCode) else {
-                    let body = String(data: state.errorBody, encoding: .utf8) ?? "(empty)"
-                    return (continuation, .failure(.apiError(statusCode: http.statusCode, body: body)))
-                }
-                guard GooglePlayClient.isAllowedDownloadHost(finalURL ?? original) else {
-                    return (
-                        continuation,
-                        .failure(.apiError(statusCode: 0, body: "Download of \(path) was served from a host that is not Google's."))
-                    )
-                }
-                let digest = state.hasher.finalize().map { String(format: "%02x", $0) }.joined()
-                return (continuation, .success(MediaTransfer(byteCount: state.byteCount, sha256: digest)))
+                return (continuation, settled)
             }
-        continuation?.resume(with: outcome.mapError { $0 as any Error })
+        if let (continuation, outcome) = resumable {
+            continuation.resume(with: outcome.mapError { $0 as any Error })
+        }
+    }
+
+    /// What the finished transfer amounts to, given the state the callbacks left behind.
+    private func outcome(
+        of state: inout State, error: (any Error)?, http: HTTPURLResponse?, finalURL: URL?
+    ) -> Result<MediaTransfer, GoogleAPIError> {
+        if let failure = state.failure { return .failure(failure) }
+        if let refused = state.refusedRedirect {
+            return .failure(
+                .apiError(
+                    statusCode: http?.statusCode ?? 0,
+                    body: "Google redirected the download of \(path) to \(refused), which is not a Google host; "
+                        + "the redirect was refused and nothing was written."))
+        }
+        if let error {
+            let reason = "Download of \(path) failed: \(error.localizedDescription)"
+            return .failure(.apiError(statusCode: 0, body: reason))
+        }
+        guard let http else {
+            return .failure(.apiError(statusCode: 0, body: "No HTTP response received for '\(path)'"))
+        }
+        guard (200...299).contains(http.statusCode) else {
+            let body = String(data: state.errorBody, encoding: .utf8) ?? "(empty)"
+            return .failure(.apiError(statusCode: http.statusCode, body: body))
+        }
+        guard GooglePlayClient.isAllowedDownloadHost(finalURL ?? original) else {
+            return .failure(.apiError(statusCode: 0, body: "Download of \(path) was served from a host that is not Google's."))
+        }
+        let digest = state.hasher.finalize().map { String(format: "%02x", $0) }.joined()
+        return .success(MediaTransfer(byteCount: state.byteCount, sha256: digest))
     }
 
     private func fail(_ error: GoogleAPIError) {

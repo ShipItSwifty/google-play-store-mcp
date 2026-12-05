@@ -347,14 +347,14 @@ public struct GooglePlayClient: Sendable {
     }
 
     private func responseData(for request: URLRequest) async throws -> (Data, URLResponse) {
-        do { return try await session.data(for: request) } catch {
+        do { return try await session.cancellationSafeData(for: request) } catch {
             throw GoogleAPIError.apiError(
                 statusCode: 0, body: "Request to \(Self.loggablePath(of: request)) failed: \(error.localizedDescription)")
         }
     }
 
     private func uploadData(for request: URLRequest, fileURL: URL) async throws -> (Data, URLResponse) {
-        do { return try await session.upload(for: request, fromFile: fileURL) } catch {
+        do { return try await session.cancellationSafeUpload(for: request, fromFile: fileURL) } catch {
             throw GoogleAPIError.uploadFailed(asset: fileURL.lastPathComponent, reason: error.localizedDescription)
         }
     }
