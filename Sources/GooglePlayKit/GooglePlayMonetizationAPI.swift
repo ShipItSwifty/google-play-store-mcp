@@ -138,6 +138,8 @@ extension GooglePlayClient {
     /// using today's exchange rates and each country's pricing patterns.
     ///
     /// A `POST` that only reads: it changes nothing, and like every `POST` it is never retried.
+    /// Google may answer `400 FAILED_PRECONDITION` when the app cannot convert prices, for example
+    /// when the developer account has no payments profile.
     public func convertRegionPrices(
         packageName: String,
         price: GooglePlayMoney,
@@ -779,6 +781,10 @@ extension GooglePlayClient {
     // MARK: - In-app products (older API)
 
     /// One page of the older in-app products (`inappproducts.list`). Google sets the page size.
+    ///
+    /// Google can switch the older API off for an app; every `inappproducts` call then answers
+    /// `403` asking to migrate to the new publishing API. Use ``listOneTimeProducts(packageName:pageSize:pageToken:)``
+    /// and the other one-time product methods instead.
     public func listInAppProducts(
         packageName: String, pageToken: String? = nil
     ) async throws -> GooglePlayCatalogPage<GooglePlayInAppProduct> {

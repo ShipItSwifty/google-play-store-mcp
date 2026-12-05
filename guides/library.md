@@ -118,6 +118,13 @@ replying are each sent once. Pass `retryPolicy: .none` to any initializer to tur
 Both libraries throw one type, `GoogleAPIError`, so a consumer needs a single mapping to its own
 error domain. Its `apiError` case unwraps Google's `{"error":{"message":…,"status":…}}` envelope,
 so a 403 reads as `The caller does not have permission (PERMISSION_DENIED)` rather than raw JSON.
+A missing permission is not always a `403`: purchase and order calls answer `401 … insufficient
+permissions` when the service account lacks the financial permissions, so do not read every `401`
+as a bad credential.
+
+Google answers some list calls on an empty collection with a `2xx` and no body at all, rather than
+`{}`. The typed requests decode a blank body as `{}`, so those lists read as empty; a type with
+required fields still throws `decodingFailed`. `getRaw` returns the body as sent.
 
 ## Testing against it
 

@@ -181,6 +181,10 @@ public struct GooglePlayClient: Sendable {
     // MARK: - HTTP Primitives
 
     /// Performs a GET request and decodes the response. Retried on a transient failure.
+    ///
+    /// The typed requests here decode a 2xx response with an empty body as `{}`: Google answers
+    /// some list calls on an empty collection that way. A type with required fields still fails
+    /// with `GoogleAPIError.decodingFailed`.
     public func get<T: Decodable>(_ path: String) async throws -> T {
         try await perform(try request("GET", path))
     }
@@ -263,8 +267,7 @@ public struct GooglePlayClient: Sendable {
     func deleteReturning<T: Decodable>(_ path: String) async throws -> T? {
         let request = try request("DELETE", path)
         let data = try await send(request)
-        let blank = data.allSatisfy { $0 == 0x20 || $0 == 0x0A || $0 == 0x0D || $0 == 0x09 }
-        guard !blank else { return nil }
+        guard !Self.isBlank(data) else { return nil }
         do {
             return try JSONDecoder().decode(T.self, from: data)
         } catch {
@@ -380,10 +383,26 @@ public struct GooglePlayClient: Sendable {
     private func perform<T: Decodable>(_ request: URLRequest, api: API = .publisher) async throws -> T {
         let data = try await send(request, api: api)
         do {
-            return try JSONDecoder().decode(T.self, from: data)
+            return try JSONDecoder().decode(T.self, from: Self.decodableBody(data))
         } catch {
             throw GoogleAPIError.decodingFailed(path: Self.loggablePath(of: request), type: "\(T.self)", underlying: error)
         }
+    }
+
+    /// Whether `data` is empty or holds only JSON whitespace (space, tab, line feed, carriage
+    /// return).
+    static func isBlank(_ data: Data) -> Bool {
+        data.allSatisfy { $0 == 0x20 || $0 == 0x0A || $0 == 0x0D || $0 == 0x09 }
+    }
+
+    /// The bytes to decode from a 2xx response: the body itself, or `{}` when the body is blank.
+    ///
+    /// Google answers some list calls on an empty collection with a 2xx and no body at all,
+    /// rather than `{}`. Decoding that as an empty object lets every list envelope, whose
+    /// collection is optional, read as empty. A resource with required fields still fails to
+    /// decode, so an empty answer to a single-resource read is reported, not hidden.
+    static func decodableBody(_ data: Data) -> Data {
+        isBlank(data) ? Data("{}".utf8) : data
     }
 
     /// Authorizes and sends a request, returning the body of a 2xx response.

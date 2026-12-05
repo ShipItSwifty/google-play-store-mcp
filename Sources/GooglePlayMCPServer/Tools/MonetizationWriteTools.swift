@@ -570,7 +570,9 @@ extension PlayTools {
                 (inappproducts). Takes effect immediately (not edit-scoped, no commit). insert creates; \
                 patch changes the fields body sets; update replaces the whole product (allowMissing creates \
                 it). delete needs confirmDelete. Prefer play_manage_one_time_product: products converted to \
-                the newer model can only be managed there, and this API no longer handles subscriptions.
+                the newer model can only be managed there, this API no longer handles subscriptions, and \
+                Google may have switched it off for the app (a 403 asking to migrate to the new publishing \
+                API), in which case use play_manage_one_time_product instead.
                 """,
             arguments: [
                 packageArgument,
@@ -601,7 +603,10 @@ extension PlayTools {
                 let tolerance = try latencyTolerance(arguments)
                 try requireConfirmation(
                     arguments, "confirmDelete", "This permanently deletes in-app product '\(sku)' of \(packageName).")
-                try await client().deleteInAppProduct(packageName: packageName, sku: sku, latencyTolerance: tolerance)
+                let play = try client()
+                try await withLegacyInAppProductsGuidance {
+                    try await play.deleteInAppProduct(packageName: packageName, sku: sku, latencyTolerance: tolerance)
+                }
                 return try .rendered(
                     "Deleted in-app product \(sku) of \(packageName). \(appliedImmediately)",
                     structured: ToolOutput.CatalogWrite(packageName: packageName, resource: "inAppProduct", action: action, ids: ids))
@@ -619,19 +624,20 @@ extension PlayTools {
             let tolerance = try latencyTolerance(arguments)
             let allowMissing = try arguments.bool("allowMissing")
             let play = try client()
-            let saved: GooglePlayInAppProduct
-            switch action {
-            case "insert":
-                saved = try await play.insertInAppProduct(
-                    packageName: packageName, product: product, autoConvertMissingPrices: autoConvert)
-            case "patch":
-                saved = try await play.patchInAppProduct(
-                    packageName: packageName, sku: sku, product: product, autoConvertMissingPrices: autoConvert,
-                    latencyTolerance: tolerance)
-            default:
-                saved = try await play.updateInAppProduct(
-                    packageName: packageName, sku: sku, product: product, allowMissing: allowMissing,
-                    autoConvertMissingPrices: autoConvert, latencyTolerance: tolerance)
+            let saved: GooglePlayInAppProduct = try await withLegacyInAppProductsGuidance {
+                switch action {
+                case "insert":
+                    try await play.insertInAppProduct(
+                        packageName: packageName, product: product, autoConvertMissingPrices: autoConvert)
+                case "patch":
+                    try await play.patchInAppProduct(
+                        packageName: packageName, sku: sku, product: product, autoConvertMissingPrices: autoConvert,
+                        latencyTolerance: tolerance)
+                default:
+                    try await play.updateInAppProduct(
+                        packageName: packageName, sku: sku, product: product, allowMissing: allowMissing,
+                        autoConvertMissingPrices: autoConvert, latencyTolerance: tolerance)
+                }
             }
             let summary = render(
                 inAppProducts: ToolOutput.InAppProducts(

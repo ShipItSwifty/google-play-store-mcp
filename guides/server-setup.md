@@ -43,6 +43,8 @@ Console account. You do this once per developer account.
      orders and subscriptions**. It does not map them to individual methods; reads presumably need
      the first and refunds, cancellations, and the other purchase writes the second. Not confirmed:
      which permission external transactions need, and whether the reads work without the second.
+     Without them these calls answer `401 … insufficient permissions`, not `403` (see
+     [Troubleshooting](#troubleshooting)).
    - Account administration (`play_list_users`, `play_manage_user`, `play_manage_user_grant`):
      users and grants belong to the developer account, so the service account needs the
      account-wide **Admin (all permissions)** (`CAN_MANAGE_PERMISSIONS_GLOBAL`), which Play
@@ -194,6 +196,9 @@ same format (for example, Codex under `~/.codex/skills`) can use them as-is.
 | Plugin launcher cannot find `google-play-store-mcp` | Install the server and put it on the `PATH` of the process that starts Claude Code. |
 | `Could not read a Google service account key` | The file is not a service-account key. An OAuth client secret (`"installed"`/`"web"`) is a common mix-up. |
 | `403 … PERMISSION_DENIED` | The service account is not invited in Play Console, lacks the permission for that app, or was invited recently and the grant has not propagated yet. |
+| `401 … The current user has insufficient permissions to perform the requested operation.` from a purchase or order tool (`play_get_orders`, `play_get_product_purchase`, `play_get_subscription_purchase`, `play_list_voided_purchases`, `play_get_external_transaction`, or a purchase write tool) | A missing permission, not a bad key: the service account lacks the financial permissions (**View financial data, orders, and cancellation survey responses**, and for writes **Manage orders and subscriptions**). Grant them in Play Console; if other tools work, the key is fine. |
+| `403 … Please migrate to the new publishing API.` from `play_list_in_app_products` or `play_manage_in_app_product` | Google has switched the older in-app products API off for the app. Use `play_list_one_time_products` and `play_manage_one_time_product`. |
+| `400 … FAILED_PRECONDITION` from `play_convert_region_prices` | Possibly the app cannot convert prices yet, for example because the developer account has no payments profile. |
 | `404` on an app | Wrong `packageName`, or the app has never had a build uploaded in the Play Console. |
 | `403` from a vitals tool, naming the Play Developer Reporting API | Enable the Google Play Developer Reporting API in the key's Cloud project, and grant the service account **View app information** for the app in Play Console. New grants can take hours. |
 | A vitals tool reports no data | Vitals lag a day or two, and an app or version with little usage may have no rows. Try more `days`, or drop `versionCode`. |

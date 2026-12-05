@@ -223,10 +223,11 @@ struct GooglePlayMCP {
             image counts per language in one call (pass language for one listing uncut); play_list_images \
             gives image ids; play_get_track_audience shows a track's tester Google Groups and countries.
             Product catalog: play_list_subscriptions (base plans, prices, offer counts), \
-            play_list_subscription_offers, play_list_one_time_products, play_list_one_time_product_offers, \
-            and play_list_in_app_products (the older inappproducts API) summarize; structuredContent has \
-            every price. play_convert_region_prices converts one price to every region. Catalog calls \
-            are not edit-scoped and open no edit.
+            play_list_subscription_offers, play_list_one_time_products, and play_list_one_time_product_offers \
+            summarize; structuredContent has every price. Read one-time products with \
+            play_list_one_time_products first; play_list_in_app_products uses the older inappproducts API, \
+            which Google may have switched off for the app. play_convert_region_prices converts one price \
+            to every region. Catalog calls are not edit-scoped and open no edit.
             Purchases: play_get_orders (one or several order ids), play_get_product_purchase and \
             play_get_subscription_purchase (by purchase token), play_list_voided_purchases (refunds and \
             chargebacks, at most 30 days back), and play_get_external_transaction. They return customer \
