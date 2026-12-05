@@ -177,7 +177,7 @@ public struct GooglePlayUploadService: Sendable {
 
     private func uploadBundle(editId: String, fileURL: URL) async throws -> GooglePlayBundle {
         let responseData = try await client.uploadFile(
-            path: "/applications/\(packageName)/edits/\(editId)/bundles",
+            path: try client.editPath(packageName, editId, "/bundles"),
             fileURL: fileURL,
             contentType: "application/octet-stream"
         )
@@ -186,7 +186,7 @@ public struct GooglePlayUploadService: Sendable {
 
     private func uploadApk(editId: String, fileURL: URL) async throws -> GooglePlayApk {
         let responseData = try await client.uploadFile(
-            path: "/applications/\(packageName)/edits/\(editId)/apks",
+            path: try client.editPath(packageName, editId, "/apks"),
             fileURL: fileURL,
             contentType: "application/vnd.android.package-archive"
         )

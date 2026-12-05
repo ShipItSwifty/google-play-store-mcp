@@ -1,14 +1,14 @@
 # google-play-store-mcp
 
-Swift clients for Google service-account authentication and the Google Play Developer API, plus an
-MCP server for Play release state. The libraries run on macOS and Linux; the server is read-only by
+Swift clients for Google service-account authentication, the Google Play Developer API, and the Play
+Developer Reporting API (Android vitals), plus an MCP server for Play release state and stability. The libraries run on macOS and Linux; the server is read-only by
 default.
 
 | Product | Purpose |
 |---|---|
 | `GoogleAuthKit` | Service-account JWT and OAuth2 exchange, plus Workload Identity Federation for Google APIs. |
-| `GooglePlayKit` | Play Developer API client for tracks, rollouts, promotion, artifacts, reviews and replies, and releases. |
-| `google-play-store-mcp` | MCP server exposing Play reads and optional release writes. |
+| `GooglePlayKit` | Play Developer API client for tracks, rollouts, promotion, artifacts (generated and system APKs and their downloads, deobfuscation and expansion files, externally hosted APKs, internal app sharing), app recovery, device tier configs, reviews and replies, releases, store listings and images, app details, testers, country availability, Data safety, the product catalog (subscriptions, base plans, offers, one-time products, in-app products, regional price conversion), orders, purchases, voided purchases, refunds, and external transactions, and developer account users, permission grants, and self-hosted Cloud KMS app signing, plus a Reporting API client for crash and ANR rates, error clusters and reports, and anomalies. |
+| `google-play-store-mcp` | MCP server exposing Play reads, release artifacts and device tooling, store presence, the product catalog, orders and purchases, developer account users, Android vitals, a raw read passthrough, and optional release, artifact, app recovery, store listing, and product catalog writes and APK downloads, plus purchase writes and account administration, each behind a switch of its own. |
 
 ## Quick start
 
@@ -20,9 +20,11 @@ default.
    scripts/install-mcp.sh --service-account-path /path/to/service-account.json
    ```
 
-3. Ask your agent: “What's live on production for `com.example.app`, and how are reviews for the new version?”
+3. Ask your agent: “What's live on production for `com.example.app`, and how are reviews and crash rates for the new version?”
 
-Write tools appear only when `GOOGLE_PLAY_ENABLE_WRITES=1`. See the [tool catalog](guides/tools.md#tool-catalog)
+Write tools appear only when `GOOGLE_PLAY_ENABLE_WRITES=1`; refunds and other purchase writes also need
+`GOOGLE_PLAY_ENABLE_PURCHASE_WRITES=1`, and user, permission, and app signing changes
+`GOOGLE_PLAY_ENABLE_ACCOUNT_ADMIN=1`. See the [tool catalog](guides/tools.md#tool-catalog)
 for what the server can do and how each tool has been verified.
 
 [API documentation (DocC)](https://shipitswifty.github.io/google-play-store-mcp/) covers both libraries.
@@ -35,7 +37,7 @@ for what the server can do and how each tool has been verified.
 | [Server setup](guides/server-setup.md) | Service account permissions, credentials, client registration, plugin, and troubleshooting. |
 | [MCP tools](guides/tools.md) | Tool catalog, live verification status, Play API limits, and example prompts. |
 | [Development and releases](guides/development.md) | Build, tests, coverage, smoke test, and release workflow. |
-| [Claude directory and MCP 2.0](guides/claude-directory.md) | Plugin submission, supported Claude surfaces, SDK status, and protocol migration work. |
+| [Claude directory and MCP 2.0](guides/claude-directory.md) | Plugin submission, supported Claude surfaces, protocol support, and hosted connector work. |
 | [Privacy policy](guides/privacy.md) and [Terms of service](guides/terms.md) | What the software does with your data, and the terms of use. |
 
 ## License

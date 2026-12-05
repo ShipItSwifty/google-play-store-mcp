@@ -12,6 +12,10 @@ struct MockHTTPResponse: Sendable {
     let body: Data
     var transportError: URLError? = nil
     var headers: [String: String] = [:]
+    /// When set, the request is answered with a `302` to this URL instead of `statusCode`/`body`.
+    var redirect: URL? = nil
+    /// When set, the request is never answered: it ends only when its task is cancelled.
+    var stalls = false
 
     static func json(_ json: String, statusCode: Int = 200) -> MockHTTPResponse {
         MockHTTPResponse(statusCode: statusCode, body: Data(json.utf8))
@@ -19,6 +23,11 @@ struct MockHTTPResponse: Sendable {
 
     static func failure() -> MockHTTPResponse {
         MockHTTPResponse(statusCode: 0, body: Data(), transportError: URLError(.timedOut))
+    }
+
+    /// A request that stays in flight until cancelled.
+    static func stall() -> MockHTTPResponse {
+        MockHTTPResponse(statusCode: 0, body: Data(), stalls: true)
     }
 
     static func empty(statusCode: Int = 204) -> MockHTTPResponse {
@@ -33,9 +42,16 @@ struct MockHTTPResponse: Sendable {
 /// One recorded request, so a test can assert on method and path as well as the response.
 struct RecordedRequest: Sendable {
     let method: String
+    /// The path with percent-escapes decoded, as `URL.path` gives it.
     let path: String
     let query: String?
     let body: Data?
+    /// The path exactly as sent, percent-escapes intact, for asserting on encoding.
+    var encodedPath: String = ""
+    var contentType: String? = nil
+    var host: String? = nil
+    /// The `Authorization` header as sent.
+    var authorization: String? = nil
 }
 
 /// A `URLProtocol` that answers requests from a per-session handler.
@@ -123,13 +139,31 @@ final class MockURLProtocol: URLProtocol, @unchecked Sendable {
                     method: request.httpMethod ?? "GET",
                     path: request.url?.path ?? "",
                     query: request.url?.query,
-                    body: body
+                    body: body,
+                    encodedPath: request.url.flatMap {
+                        URLComponents(url: $0, resolvingAgainstBaseURL: false)?.percentEncodedPath
+                    } ?? "",
+                    contentType: request.value(forHTTPHeaderField: "Content-Type"),
+                    host: request.url?.host,
+                    authorization: request.value(forHTTPHeaderField: "Authorization")
                 ))
         }
 
         let mock = handler(request)
+        if mock.stalls {
+            return
+        }
         if let error = mock.transportError {
             client?.urlProtocol(self, didFailWithError: error)
+            return
+        }
+        if let target = mock.redirect {
+            let redirect = HTTPURLResponse(
+                url: request.url!, statusCode: 302, httpVersion: "HTTP/1.1", headerFields: ["Location": target.absoluteString])!
+            var next = request
+            next.url = target
+            client?.urlProtocol(self, wasRedirectedTo: next, redirectResponse: redirect)
+            client?.urlProtocolDidFinishLoading(self)
             return
         }
         let response = HTTPURLResponse(

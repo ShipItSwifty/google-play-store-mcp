@@ -1,7 +1,9 @@
 # ``GooglePlayKit``
 
 A Google Play Developer API v3 client: tracks and staged rollouts, uploaded bundles and APKs,
-recent reviews, and the edit → upload → track → commit release workflow.
+recent reviews, store listings and images, app details, testers, and the edit → upload → track →
+commit release workflow. Through
+``GooglePlayClient/reporting``, it also reads Android vitals from the Play Developer Reporting API.
 
 ## Overview
 
@@ -53,10 +55,84 @@ building on the lower-level edit methods.
 - ``GooglePlayCommitOptions``
 - ``GooglePlayClient/uploadDataSafetyLabels(packageName:safetyLabelsCSV:)``
 
+### Store presence
+
+- ``GooglePlayClient/storePresence(packageName:language:includeImages:)``
+- ``GooglePlayClient/images(packageName:language:imageType:)``
+- ``GooglePlayClient/trackAudience(packageName:track:)``
+- ``GooglePlayClient/saveListings(packageName:_:commitOptions:)``
+- ``GooglePlayClient/removeListings(packageName:languages:commitOptions:)``
+- ``GooglePlayClient/removeAllListings(packageName:commitOptions:)``
+- ``GooglePlayClient/uploadImages(packageName:language:imageType:files:aiGeneratedState:replaceExisting:commitOptions:)``
+- ``GooglePlayClient/removeImages(packageName:language:imageType:imageIds:commitOptions:)``
+- ``GooglePlayClient/removeAllImages(packageName:language:imageType:commitOptions:)``
+- ``GooglePlayClient/saveAppDetails(packageName:details:commitOptions:)``
+- ``GooglePlayClient/replaceTesters(packageName:track:googleGroups:commitOptions:)``
+- ``GooglePlayClient/uploadDataSafetyLabels(packageName:csvFileURL:)``
+- ``GooglePlayClient/checkedImageFile(at:)``
+- ``GooglePlayClient/pathSegment(_:name:)``
+- ``GooglePlayCommittedEdit``
+- ``GooglePlayListing``
+- ``GooglePlayImage``
+- ``GooglePlayImageType``
+- ``GooglePlayAppDetails``
+- ``GooglePlayTesters``
+- ``GooglePlayTrackCountryAvailability``
+
+### Android vitals
+
+- ``GooglePlayClient/reporting``
+- ``GooglePlayReportingClient``
+- ``GooglePlayVitalsMetricSet``
+- ``GooglePlayVitalsTimeline``
+- ``GooglePlayVitalsOverview``
+- ``GooglePlayErrorIssue``
+- ``GooglePlayErrorReport``
+- ``GooglePlayVitalsAnomaly``
+- ``GooglePlayHourInterval``
+
+### Raw reads
+
+- ``GooglePlayClient/getRaw(_:api:)``
+- ``GooglePlayClient/API``
+
 ### Replying to reviews
 
 - ``GooglePlayClient/replyToReview(packageName:reviewId:replyText:)``
 - ``GooglePlayReviewReplyResult``
+
+### Developer account users and grants
+
+- ``GooglePlayClient/listUsers(developerId:pageSize:pageToken:)``
+- ``GooglePlayClient/createUser(developerId:email:developerAccountPermissions:expirationTime:)``
+- ``GooglePlayClient/updateUser(developerId:email:developerAccountPermissions:expiration:)``
+- ``GooglePlayClient/deleteUser(developerId:email:)``
+- ``GooglePlayClient/createGrant(developerId:email:packageName:appLevelPermissions:)``
+- ``GooglePlayClient/updateGrant(developerId:email:packageName:appLevelPermissions:)``
+- ``GooglePlayClient/deleteGrant(developerId:email:packageName:)``
+- ``GooglePlayClient/isPlausibleEmail(_:)``
+- ``GooglePlayClient/abbreviatedEmail(_:)``
+- ``GooglePlayUser``
+- ``GooglePlayGrant``
+- ``GooglePlayDeveloperAccountPermission``
+- ``GooglePlayAppLevelPermission``
+- ``GooglePlayUserExpiration``
+
+### App signing with a self-hosted Cloud KMS key
+
+- ``GooglePlayClient/enrollAppSigning(packageName:request:)``
+- ``GooglePlayClient/rotateAppSigningKey(packageName:request:)``
+- ``GooglePlayClient/validatedKmsKeyVersion(_:)``
+- ``GooglePlayClient/pemCertificate(at:)``
+- ``GooglePlayClient/signingCertificateLineage(at:)``
+- ``GooglePlayEnrollAppRequest``
+- ``GooglePlayEnrollAppResponse``
+- ``GooglePlayRotateAppSigningKeyRequest``
+- ``GooglePlayRotateAppSigningKeyResponse``
+- ``GooglePlayKeyRotationReason``
+- ``GooglePlayCloudKmsKey``
+- ``GooglePlayCloudKmsKeyAndCert``
+- ``GooglePlayCertificateHashes``
 
 ### Reliability
 

@@ -80,7 +80,7 @@ public actor WorkloadIdentityFederationClient: Sendable {
         self.provider = provider
         self.serviceAccountEmail = serviceAccountEmail
         self.scope = scope
-        self.transport = { request in try await session.data(for: request) }
+        self.transport = { request in try await session.cancellationSafeData(for: request) }
     }
 
     /// Creates a client with an injected transport, bypassing `URLSession` entirely.
