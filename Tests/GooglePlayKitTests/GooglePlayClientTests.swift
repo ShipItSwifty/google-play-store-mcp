@@ -1,5 +1,6 @@
 import Foundation
 import GoogleAuthKit
+import Synchronization
 import Testing
 
 @testable import GooglePlayKit
@@ -200,6 +201,33 @@ struct GooglePlayClientTests {
         }
     }
 
+    @Test("a 401 is sent once and reported with Google's message, not retried or re-authenticated")
+    func unauthorizedIsNotRetried() async throws {
+        let tokens = Mutex(0)
+        let (session, sessionID) = makeMockSession { _ in
+            .error(
+                statusCode: 401,
+                body:
+                    #"{"error":{"code":401,"message":"The current user has insufficient permissions to perform the requested operation."}}"#
+            )
+        }
+        let client = GooglePlayClient(
+            tokenProvider: {
+                tokens.withLock { $0 += 1 }
+                return "test-token"
+            }, session: session, retryPolicy: .immediate)
+        do {
+            let _: Echo = try await client.get("/applications/com.example.app/purchases/voidedpurchases")
+            Issue.record("Expected a thrown error")
+        } catch let error as GoogleAPIError {
+            #expect(
+                error.localizedDescription
+                    == "Google API error (401): The current user has insufficient permissions to perform the requested operation.")
+        }
+        #expect(MockURLProtocol.requests(for: sessionID).count == 1)
+        #expect(tokens.withLock { $0 } == 1)
+    }
+
     @Test("a malformed response body is reported as a decoding failure, not a crash")
     func malformedBodyThrowsDecodingFailed() async throws {
         let (client, _) = makeClient { _ in .json("not json") }
@@ -216,6 +244,46 @@ struct GooglePlayClientTests {
         }
     }
 
+    @Test("a blank 2xx body decodes as {} for a type whose fields are all optional", arguments: ["", " \n\t\r "])
+    func blankBodyDecodesAsEmptyObject(body: String) async throws {
+        let (client, _) = makeClient { _ in MockHTTPResponse(statusCode: 200, body: Data(body.utf8)) }
+        let tracks: GooglePlayTracksResponse = try await client.get("/anything")
+        #expect(tracks.tracks == nil)
+        let posted: GooglePlayTracksResponse = try await client.post("/anything", body: Echo(value: "req"))
+        #expect(posted.tracks == nil)
+    }
+
+    @Test("a blank 2xx body still fails to decode a type with required fields", arguments: ["", "  \n"])
+    func blankBodyStillFailsForRequiredFields(body: String) async throws {
+        let (client, _) = makeClient { _ in MockHTTPResponse(statusCode: 200, body: Data(body.utf8)) }
+        for method in ["GET", "POST"] {
+            do {
+                let edit: GooglePlayEdit =
+                    method == "GET"
+                    ? try await client.get("/applications/com.example.app/edits/e1")
+                    : try await client.post("/applications/com.example.app/edits")
+                Issue.record("Expected a thrown error, got edit \(edit.id)")
+            } catch let error as GoogleAPIError {
+                guard case .decodingFailed(let path, let type, _) = error else {
+                    Issue.record("Expected .decodingFailed, got \(error)")
+                    continue
+                }
+                #expect(path.hasPrefix("/androidpublisher/v3/applications/com.example.app/edits"))
+                #expect(type == "GooglePlayEdit")
+            }
+        }
+    }
+
+    @Test("isBlank accepts only JSON whitespace")
+    func blankDetection() {
+        #expect(GooglePlayClient.isBlank(Data()))
+        #expect(GooglePlayClient.isBlank(Data(" \r\n\t".utf8)))
+        #expect(!GooglePlayClient.isBlank(Data("{}".utf8)))
+        #expect(!GooglePlayClient.isBlank(Data([0x00])))
+        #expect(GooglePlayClient.decodableBody(Data()) == Data("{}".utf8))
+        #expect(GooglePlayClient.decodableBody(Data("[1]".utf8)) == Data("[1]".utf8))
+    }
+
     @Test("authorized(_:) sets the bearer token on an arbitrary request")
     func authorizedSetsBearerToken() async throws {
         let (session, _) = makeMockSession(handler: { _ in .empty() })
@@ -225,5 +293,59 @@ struct GooglePlayClientTests {
         let authorized = try await client.authorized(request)
 
         #expect(authorized.value(forHTTPHeaderField: "Authorization") == "Bearer test-token")
+    }
+}
+
+/// Google answers some list calls on an empty collection with `200` and a body of zero bytes.
+/// Each of these reads an empty result from that answer instead of failing to decode it.
+@Suite("Empty collections answered with an empty body", .serialized)
+struct EmptyListBodyTests {
+
+    static let endpoints = [
+        "subscriptions", "subscriptionOffers", "oneTimeProducts", "oneTimeProductOffers", "deviceTierConfigs",
+        "trackReleases", "appRecoveries", "systemApkVariants",
+    ]
+
+    /// Calls the list method `endpoint` names, returning how many items it read and its next
+    /// page token, if it has one.
+    private static func list(_ endpoint: String, _ client: GooglePlayClient) async throws -> (Int, String?) {
+        let package = "com.example.app"
+        switch endpoint {
+        case "subscriptions":
+            let page = try await client.listSubscriptions(packageName: package)
+            return (page.items.count, page.nextPageToken)
+        case "subscriptionOffers":
+            let page = try await client.listSubscriptionOffers(
+                packageName: package, productId: GooglePlayClient.allParents, basePlanId: GooglePlayClient.allParents)
+            return (page.items.count, page.nextPageToken)
+        case "oneTimeProducts":
+            let page = try await client.listOneTimeProducts(packageName: package)
+            return (page.items.count, page.nextPageToken)
+        case "oneTimeProductOffers":
+            let page = try await client.listOneTimeProductOffers(
+                packageName: package, productId: GooglePlayClient.allParents, purchaseOptionId: GooglePlayClient.allParents)
+            return (page.items.count, page.nextPageToken)
+        case "deviceTierConfigs":
+            let page = try await client.listDeviceTierConfigs(packageName: package)
+            return (page.items.count, page.nextPageToken)
+        case "trackReleases":
+            return (try await client.listTrackReleases(packageName: package, track: "production").count, nil)
+        case "appRecoveries":
+            return (try await client.listAppRecoveries(packageName: package, versionCode: 42).count, nil)
+        default:
+            return (try await client.listSystemApkVariants(packageName: package, versionCode: 42).count, nil)
+        }
+    }
+
+    @Test("a zero-byte 200 reads as an empty list", arguments: endpoints)
+    func zeroByteBodyIsEmpty(endpoint: String) async throws {
+        let (session, sessionID) = makeMockSession { _ in .empty(statusCode: 200) }
+        let client = GooglePlayClient(tokenProvider: { "test-token" }, session: session, retryPolicy: .immediate)
+        let (count, token) = try await Self.list(endpoint, client)
+        #expect(count == 0)
+        #expect(token == nil)
+        let requests = MockURLProtocol.requests(for: sessionID)
+        #expect(requests.count == 1)
+        #expect(requests.first?.method == "GET")
     }
 }

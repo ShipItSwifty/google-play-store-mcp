@@ -457,7 +457,8 @@ public struct GooglePlayLegacyPrice: Codable, Sendable, Equatable {
 ///
 /// Google steers new work to ``GooglePlayOneTimeProduct``: products converted to the newer model
 /// in the Play Console are managed only through `monetization.onetimeproducts`, and subscriptions
-/// are no longer supported here at all.
+/// are no longer supported here at all. Google can also switch the older API off for an app, after
+/// which every `inappproducts` call answers `403` asking to migrate to the new publishing API.
 public struct GooglePlayInAppProduct: GooglePlayJSONResource {
     public let json: [String: GooglePlayJSON]
 
