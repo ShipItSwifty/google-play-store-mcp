@@ -136,7 +136,15 @@ extension GooglePlayClient {
 
     /// Creates a closed testing track in one edit, and commits.
     ///
-    /// - Parameter formFactor: `nil` takes the form factor from the name's prefix.
+    /// The name and form factor are checked with ``validatedTrackConfig(track:formFactor:)``
+    /// before the edit is opened.
+    ///
+    /// - Parameters:
+    ///   - packageName: The app's package name, such as `com.example.app`.
+    ///   - track: The new track's name, such as `qa`, or `wear:qa` for a Wear OS track.
+    ///   - formFactor: The track's form factor, which must agree with the name's prefix. `nil`
+    ///     takes the form factor from the prefix.
+    ///   - commitOptions: How the commit treats changes already in review.
     public func createClosedTestingTrack(
         packageName: String,
         track: String,
@@ -343,9 +351,15 @@ extension GooglePlayClient {
     /// does for an upload.
     ///
     /// - Parameters:
+    ///   - packageName: The app's package name, such as `com.example.app`.
     ///   - apk: Its `packageName` must match, `externallyHostedUrl` must be `https`, and
     ///     `versionCode` must be set.
     ///   - track: The track to release the version code to, or `nil` to only register it.
+    ///   - releaseName: The release's name in the Play Console. Ignored without a `track`.
+    ///   - status: The release's status. Ignored without a `track`.
+    ///   - userFraction: The rollout fraction, strictly between 0 and 1. Required when `status` is
+    ///     `.inProgress`, optional for `.halted`, rejected otherwise. Ignored without a `track`.
+    ///   - commitOptions: How the commit treats changes already in review.
     public func addExternallyHostedApk(
         packageName: String,
         apk: GooglePlayExternallyHostedApk,
@@ -462,7 +476,10 @@ extension GooglePlayClient {
     /// Builds a system APK from an uploaded bundle (`systemapks.variants.create`). Not
     /// edit-scoped; never retried.
     ///
-    /// - Parameter variant: Its `deviceSpec` and optional `options`; `variantId` is output only.
+    /// - Parameters:
+    ///   - packageName: The app's package name, such as `com.example.app`.
+    ///   - versionCode: The version code of the uploaded bundle to build from; must be positive.
+    ///   - variant: Its `deviceSpec` and optional `options`; `variantId` is output only.
     public func createSystemApkVariant(
         packageName: String, versionCode: Int, variant: GooglePlaySystemApkVariant
     ) async throws -> GooglePlaySystemApkVariant {
@@ -522,7 +539,12 @@ extension GooglePlayClient {
     /// Creates a device tier config (`applications.deviceTierConfigs.create`). Not edit-scoped;
     /// never retried. A config cannot be changed or deleted afterwards through the API.
     ///
-    /// - Parameter allowUnknownDevices: Accept device ids Play's device catalog does not know.
+    /// - Parameters:
+    ///   - packageName: The app's package name, such as `com.example.app`.
+    ///   - config: The `DeviceTierConfig` to create; `deviceTierConfigId` is assigned by Google
+    ///     and must be left out.
+    ///   - allowUnknownDevices: Accept device ids Play's device catalog does not know. `nil`
+    ///     leaves Google's default.
     public func createDeviceTierConfig(
         packageName: String, config: GooglePlayDeviceTierConfig, allowUnknownDevices: Bool? = nil
     ) async throws -> GooglePlayDeviceTierConfig {
@@ -554,8 +576,10 @@ extension GooglePlayClient {
     /// Creates an app recovery action in draft (`apprecovery.create`). It reaches no user until
     /// deployed. Never retried.
     ///
-    /// - Parameter request: A `CreateDraftAppRecoveryRequest`: `targeting` and the action type
-    ///   (`remoteInAppUpdate`).
+    /// - Parameters:
+    ///   - packageName: The app's package name, such as `com.example.app`.
+    ///   - request: A `CreateDraftAppRecoveryRequest`: `targeting` and the action type
+    ///     (`remoteInAppUpdate`).
     public func createAppRecovery(
         packageName: String, request: [String: GooglePlayJSON]
     ) async throws -> GooglePlayAppRecoveryAction {
@@ -587,7 +611,10 @@ extension GooglePlayClient {
     /// Widens an app recovery action's targeting (`apprecovery.addTargeting`). Only criteria the
     /// action was created with can be extended. Never retried.
     ///
-    /// - Parameter targetingUpdate: A `TargetingUpdate`, such as `{"regions":{"regionCode":["CA"]}}`.
+    /// - Parameters:
+    ///   - packageName: The app's package name, such as `com.example.app`.
+    ///   - appRecoveryId: The action's ``GooglePlayAppRecoveryAction/appRecoveryId``.
+    ///   - targetingUpdate: A `TargetingUpdate`, such as `{"regions":{"regionCode":["CA"]}}`.
     public func addAppRecoveryTargeting(
         packageName: String, appRecoveryId: String, targetingUpdate: [String: GooglePlayJSON]
     ) async throws {

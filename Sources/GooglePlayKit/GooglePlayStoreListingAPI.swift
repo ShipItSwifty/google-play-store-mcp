@@ -92,6 +92,10 @@ extension GooglePlayClient {
     /// Uploads one image (`edits.images.upload`), streaming the file. Never retried.
     ///
     /// - Parameters:
+    ///   - packageName: The app's package name, such as `com.example.app`.
+    ///   - editId: The open edit to upload into.
+    ///   - language: The listing's BCP 47 language tag, such as `en-US`.
+    ///   - imageType: Which kind of image, such as phone screenshots or the feature graphic.
     ///   - file: A file checked by ``checkedImageFile(at:)``, which sets the content type.
     ///   - aiGeneratedState: The developer's attestation of whether the image is AI-generated.
     ///     `nil` sends nothing, leaving Play's default.
@@ -194,9 +198,10 @@ extension GooglePlayClient {
     /// throwaway edit.
     ///
     /// - Parameters:
+    ///   - packageName: The app's package name, such as `com.example.app`.
     ///   - language: Read only this language's listing (and images). `nil` reads every language.
     ///   - includeImages: Also list the images of every type for each language read. That is one
-    ///     request per language and image type, at most ``maxConcurrentImageReads`` at a time.
+    ///     request per language and image type, at most `maxConcurrentImageReads` at a time.
     public func storePresence(
         packageName: String,
         language: String? = nil,
@@ -420,8 +425,15 @@ extension GooglePlayClient {
     /// Every file is checked with ``checkedImageFile(at:)`` before the edit is opened.
     ///
     /// - Parameters:
+    ///   - packageName: The app's package name, such as `com.example.app`.
+    ///   - language: The listing's BCP 47 language tag, such as `en-US`.
+    ///   - imageType: Which kind of image, such as phone screenshots or the feature graphic.
+    ///   - files: The image files, at least one, uploaded in this order.
+    ///   - aiGeneratedState: The developer's attestation of whether the images are AI-generated,
+    ///     applied to every file. `nil` sends nothing, leaving Play's default.
     ///   - replaceExisting: Delete the language's current images of this type first, in the same
     ///     edit, so the listing never commits without them.
+    ///   - commitOptions: How the commit treats changes already in review.
     public func uploadImages(
         packageName: String,
         language: String,

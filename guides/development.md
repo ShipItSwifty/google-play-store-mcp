@@ -12,6 +12,19 @@ python3 scripts/check-plugin.py
 xcrun swift-format lint --recursive --strict --configuration .swift-format Sources Tests
 ```
 
+Build the documentation as CI does. CI treats documentation warnings as errors, and a doc comment
+that documents one parameter must document all of them. This writes to a temporary directory, not
+`./docs`:
+
+```bash
+DOCS_DIR="$(mktemp -d)"
+swift package --allow-writing-to-directory "$DOCS_DIR" generate-documentation \
+  --target GoogleAuthKit --target GooglePlayKit \
+  --enable-experimental-combined-documentation --warnings-as-errors --disable-indexing \
+  --transform-for-static-hosting --hosting-base-path google-play-store-mcp \
+  --output-path "$DOCS_DIR"
+```
+
 ## Smoke test
 
 Drive the built binary over stdio through both protocol eras, `2026-07-28` and the legacy

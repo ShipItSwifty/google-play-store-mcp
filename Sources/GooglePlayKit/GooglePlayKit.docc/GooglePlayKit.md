@@ -101,6 +101,39 @@ building on the lower-level edit methods.
 - ``GooglePlayClient/replyToReview(packageName:reviewId:replyText:)``
 - ``GooglePlayReviewReplyResult``
 
+### Developer account users and grants
+
+- ``GooglePlayClient/listUsers(developerId:pageSize:pageToken:)``
+- ``GooglePlayClient/createUser(developerId:email:developerAccountPermissions:expirationTime:)``
+- ``GooglePlayClient/updateUser(developerId:email:developerAccountPermissions:expiration:)``
+- ``GooglePlayClient/deleteUser(developerId:email:)``
+- ``GooglePlayClient/createGrant(developerId:email:packageName:appLevelPermissions:)``
+- ``GooglePlayClient/updateGrant(developerId:email:packageName:appLevelPermissions:)``
+- ``GooglePlayClient/deleteGrant(developerId:email:packageName:)``
+- ``GooglePlayClient/isPlausibleEmail(_:)``
+- ``GooglePlayClient/abbreviatedEmail(_:)``
+- ``GooglePlayUser``
+- ``GooglePlayGrant``
+- ``GooglePlayDeveloperAccountPermission``
+- ``GooglePlayAppLevelPermission``
+- ``GooglePlayUserExpiration``
+
+### App signing with a self-hosted Cloud KMS key
+
+- ``GooglePlayClient/enrollAppSigning(packageName:request:)``
+- ``GooglePlayClient/rotateAppSigningKey(packageName:request:)``
+- ``GooglePlayClient/validatedKmsKeyVersion(_:)``
+- ``GooglePlayClient/pemCertificate(at:)``
+- ``GooglePlayClient/signingCertificateLineage(at:)``
+- ``GooglePlayEnrollAppRequest``
+- ``GooglePlayEnrollAppResponse``
+- ``GooglePlayRotateAppSigningKeyRequest``
+- ``GooglePlayRotateAppSigningKeyResponse``
+- ``GooglePlayKeyRotationReason``
+- ``GooglePlayCloudKmsKey``
+- ``GooglePlayCloudKmsKeyAndCert``
+- ``GooglePlayCertificateHashes``
+
 ### Reliability
 
 - ``GooglePlayRetryPolicy``

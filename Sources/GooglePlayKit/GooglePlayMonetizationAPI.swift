@@ -199,8 +199,18 @@ extension GooglePlayClient {
     /// Changes the fields named in `updateMask` (`monetization.subscriptions.patch`). Base plans
     /// are added, changed, and removed through the `basePlans` field. Never retried.
     ///
-    /// - Parameter allowMissing: Create the subscription if it does not exist; Google then ignores
-    ///   `updateMask`.
+    /// - Parameters:
+    ///   - packageName: The app's package name, such as `com.example.app`.
+    ///   - productId: The subscription's product id, such as `premium_monthly`.
+    ///   - subscription: The subscription, with every field `updateMask` names set to its new value.
+    ///   - updateMask: The fields to change, comma-separated, such as `listings,basePlans`.
+    ///     Required.
+    ///   - regionsVersion: The regions version the prices are given for, such as `2022/02`.
+    ///     Required.
+    ///   - allowMissing: Create the subscription if it does not exist; Google then ignores
+    ///     `updateMask`.
+    ///   - latencyTolerance: How quickly the change must reach buyers. `nil` leaves Google's
+    ///     default, ``GooglePlayLatencyTolerance/latencySensitive``.
     public func patchSubscription(
         packageName: String,
         productId: String,
@@ -433,7 +443,11 @@ extension GooglePlayClient {
 
     /// Counts the offers on each base plan, reading at most `maxPages` pages of 1000.
     ///
-    /// - Parameter productId: One subscription, or ``allParents`` for every subscription.
+    /// - Parameters:
+    ///   - packageName: The app's package name, such as `com.example.app`.
+    ///   - productId: One subscription, or ``allParents`` for every subscription.
+    ///   - maxPages: The most pages to read; a value below 1 reads one. When offers remain after
+    ///     the last page read, the result is marked incomplete.
     public func countSubscriptionOffers(
         packageName: String, productId: String = GooglePlayClient.allParents, maxPages: Int = 5
     ) async throws -> GooglePlayOfferCounts {
@@ -487,8 +501,18 @@ extension GooglePlayClient {
     /// Google spells this method's path `onetimeproducts`, unlike every other one-time product
     /// method's `oneTimeProducts`; the path here follows its discovery document exactly.
     ///
-    /// - Parameter allowMissing: Create the product if it does not exist; Google then ignores
-    ///   `updateMask`.
+    /// - Parameters:
+    ///   - packageName: The app's package name, such as `com.example.app`.
+    ///   - productId: The product's id, such as `gem_pack_small`.
+    ///   - product: The product, with every field `updateMask` names set to its new value.
+    ///   - updateMask: The fields to change, comma-separated, such as `listings,purchaseOptions`.
+    ///     Required.
+    ///   - regionsVersion: The regions version the prices are given for, such as `2022/02`.
+    ///     Required.
+    ///   - allowMissing: Create the product if it does not exist; Google then ignores
+    ///     `updateMask`.
+    ///   - latencyTolerance: How quickly the change must reach buyers. `nil` leaves Google's
+    ///     default, ``GooglePlayLatencyTolerance/latencySensitive``.
     public func patchOneTimeProduct(
         packageName: String,
         productId: String,
@@ -553,8 +577,15 @@ extension GooglePlayClient {
     /// one request per purchase option, in order. A failure stops there: the error names the
     /// options already deleted.
     ///
-    /// - Parameter force: Also delete the offers under each purchase option. Without it, Google
-    ///   refuses to delete a purchase option that has offers.
+    /// - Parameters:
+    ///   - packageName: The app's package name, such as `com.example.app`.
+    ///   - productId: The one-time product the purchase options belong to.
+    ///   - purchaseOptionIds: The purchase options to delete, in order: 1 to
+    ///     ``monetizationBatchLimit`` ids, none repeated.
+    ///   - force: Also delete the offers under each purchase option. Without it, Google
+    ///     refuses to delete a purchase option that has offers.
+    ///   - latencyTolerance: How quickly the change must reach buyers. `nil` leaves Google's
+    ///     default, ``GooglePlayLatencyTolerance/latencySensitive``.
     public func deletePurchaseOptions(
         packageName: String,
         productId: String,
@@ -640,7 +671,18 @@ extension GooglePlayClient {
     /// `monetization.onetimeproducts.purchaseOptions.offers.batchUpdate`, the only write Google
     /// offers for an offer's content. Never retried.
     ///
-    /// - Parameter allowMissing: Create the offer if it does not exist.
+    /// - Parameters:
+    ///   - packageName: The app's package name, such as `com.example.app`.
+    ///   - productId: The one-time product the offer belongs to.
+    ///   - purchaseOptionId: The purchase option the offer belongs to.
+    ///   - offer: The offer, with its `offerId` and every field `updateMask` names set.
+    ///   - updateMask: The fields to change, comma-separated, such as
+    ///     `regionalPricingAndAvailabilityConfigs`. Required.
+    ///   - regionsVersion: The regions version the prices are given for, such as `2022/02`.
+    ///     Required.
+    ///   - allowMissing: Create the offer if it does not exist; Google then ignores `updateMask`.
+    ///   - latencyTolerance: How quickly the change must reach buyers. `nil` leaves Google's
+    ///     default, ``GooglePlayLatencyTolerance/latencySensitive``.
     public func saveOneTimeProductOffer(
         packageName: String,
         productId: String,
@@ -766,8 +808,11 @@ extension GooglePlayClient {
 
     /// Creates an in-app product (`inappproducts.insert`). Never retried.
     ///
-    /// - Parameter autoConvertMissingPrices: Fill every region without a price from the default
-    ///   price.
+    /// - Parameters:
+    ///   - packageName: The app's package name, such as `com.example.app`.
+    ///   - product: The product to create, its `sku` included.
+    ///   - autoConvertMissingPrices: Fill every region without a price from the default
+    ///     price. `nil` leaves Google's default, which does not.
     public func insertInAppProduct(
         packageName: String, product: GooglePlayInAppProduct, autoConvertMissingPrices: Bool? = nil
     ) async throws -> GooglePlayInAppProduct {
@@ -796,7 +841,15 @@ extension GooglePlayClient {
     /// Replaces an in-app product (`inappproducts.update`). A `PUT`, so it is retried on a
     /// transient failure.
     ///
-    /// - Parameter allowMissing: Create the product if it does not exist.
+    /// - Parameters:
+    ///   - packageName: The app's package name, such as `com.example.app`.
+    ///   - sku: The product's SKU, such as `gem_pack_small`.
+    ///   - product: The complete product, which replaces the current one.
+    ///   - allowMissing: Create the product if it does not exist.
+    ///   - autoConvertMissingPrices: Fill every region without a price from the default
+    ///     price. `nil` leaves Google's default, which does not.
+    ///   - latencyTolerance: How quickly the change must reach buyers. `nil` leaves Google's
+    ///     default, ``GooglePlayLatencyTolerance/latencySensitive``.
     public func updateInAppProduct(
         packageName: String,
         sku: String,

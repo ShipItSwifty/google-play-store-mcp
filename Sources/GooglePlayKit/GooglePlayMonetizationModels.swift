@@ -80,8 +80,10 @@ public enum GooglePlayJSON: Codable, Sendable, Equatable {
 
     /// Parses `text` as a JSON object.
     ///
-    /// - Parameter name: What the text is, for the error message.
-    /// - Throws: ``GoogleAPIError/invalidConfiguration(reason:)`` when the text is not valid JSON
+    /// - Parameters:
+    ///   - text: The JSON text, such as `{"listings":[]}`.
+    ///   - name: What the text is, for the error message.
+    /// - Throws: `GoogleAPIError.invalidConfiguration(reason:)` when the text is not valid JSON
     ///   or is valid JSON but not an object.
     public static func object(parsing text: String, name: String = "body") throws -> [String: GooglePlayJSON] {
         let value: GooglePlayJSON
@@ -155,7 +157,7 @@ public struct GooglePlayMoney: Codable, Sendable, Equatable {
 
     /// Parses a non-negative decimal amount such as `4.99` into units and nanos, exactly.
     ///
-    /// - Throws: ``GoogleAPIError/invalidConfiguration(reason:)`` unless `amount` is digits with
+    /// - Throws: `GoogleAPIError.invalidConfiguration(reason:)` unless `amount` is digits with
     ///   at most nine decimal places and `currencyCode` is three letters.
     public static func parse(amount: String, currencyCode: String) throws -> GooglePlayMoney {
         let currency = currencyCode.uppercased()

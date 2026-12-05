@@ -20,7 +20,7 @@ extension GooglePlayClient {
     /// - Parameters:
     ///   - value: The identifier, such as a track name, language tag, or edit id.
     ///   - name: What the identifier is, for the error message.
-    /// - Throws: ``GoogleAPIError/invalidConfiguration(reason:)`` when `value` is empty, `.`, or
+    /// - Throws: `GoogleAPIError.invalidConfiguration(reason:)` when `value` is empty, `.`, or
     ///   `..`: each would make the path name a different resource, and no encoding prevents that
     ///   once a server normalizes the path.
     public static func pathSegment(_ value: String, name: String = "identifier") throws -> String {

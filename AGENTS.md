@@ -266,6 +266,15 @@ python3 scripts/check-plugin.py
 # Every Google API method mapped once in guides/tools.md (not run in CI).
 python3 scripts/check-coverage.py
 
+# DocC, as CI builds it. CI treats documentation warnings as errors, and a doc comment that
+# documents one parameter must document all of them. Writes to a temporary directory.
+DOCS_DIR="$(mktemp -d)"
+swift package --allow-writing-to-directory "$DOCS_DIR" generate-documentation \
+  --target GoogleAuthKit --target GooglePlayKit \
+  --enable-experimental-combined-documentation --warnings-as-errors --disable-indexing \
+  --transform-for-static-hosting --hosting-base-path google-play-store-mcp \
+  --output-path "$DOCS_DIR"
+
 # MCP smoke test — both protocol eras against the real binary; lists read tools only.
 swift build --product google-play-store-mcp
 python3 scripts/smoke-mcp.py "$(swift build --show-bin-path)/google-play-store-mcp"

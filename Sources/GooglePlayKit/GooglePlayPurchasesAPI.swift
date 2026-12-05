@@ -225,7 +225,12 @@ extension GooglePlayClient {
 
     /// Cancels a subscription (`purchases.subscriptionsv2.cancel`). Never retried.
     ///
-    /// - Parameter etag: When given, Google cancels only if the subscription is still in that state.
+    /// - Parameters:
+    ///   - packageName: The app's package name, such as `com.example.app`.
+    ///   - token: The subscription's purchase token. It is never logged.
+    ///   - cancellationType: Whether only renewals stop or every future payment does; see
+    ///     ``GooglePlaySubscriptionCancellationType``.
+    ///   - etag: When given, Google cancels only if the subscription is still in that state.
     public func cancelSubscriptionPurchase(
         packageName: String, token: String, cancellationType: GooglePlaySubscriptionCancellationType, etag: String? = nil
     ) async throws {
@@ -260,8 +265,14 @@ extension GooglePlayClient {
     /// requires the subscription's current `etag`. With `validateOnly`, Google only checks the
     /// request and changes nothing. Never retried.
     ///
-    /// - Parameter duration: How far to push renewal back; a positive whole number of seconds,
-    ///   sent as Google's duration string (`604800s` for a week).
+    /// - Parameters:
+    ///   - packageName: The app's package name, such as `com.example.app`.
+    ///   - token: The subscription's purchase token. It is never logged.
+    ///   - duration: How far to push renewal back; a positive whole number of seconds,
+    ///     sent as Google's duration string (`604800s` for a week).
+    ///   - etag: The subscription's current `etag`, from
+    ///     ``getSubscriptionPurchase(packageName:token:)``. Must not be empty.
+    ///   - validateOnly: When `true`, Google only checks the request and changes nothing.
     public func deferSubscriptionPurchase(
         packageName: String, token: String, duration: Duration, etag: String, validateOnly: Bool? = nil
     ) async throws -> GooglePlaySubscriptionDeferral {
@@ -344,6 +355,10 @@ extension GooglePlayClient {
     /// unacknowledged for three days. Never retried.
     ///
     /// - Parameters:
+    ///   - packageName: The app's package name, such as `com.example.app`.
+    ///   - subscriptionId: The subscription's product id, such as `premium_monthly`.
+    ///   - token: The subscription's purchase token. It is never logged.
+    ///   - developerPayload: Optional text Google stores with the acknowledgement.
     ///   - obfuscatedAccountId: Optional obfuscated id of the purchaser's account in the app.
     ///   - obfuscatedProfileId: Optional obfuscated id of the purchaser's profile in the app.
     public func acknowledgeSubscriptionPurchase(
@@ -448,7 +463,11 @@ extension GooglePlayClient {
     /// (`externaltransactions.createexternaltransaction`). Google bills its service fee on it.
     /// Never retried.
     ///
-    /// - Parameter externalTransactionId: 1-63 characters from `a-zA-Z0-9_-`, unique within the app.
+    /// - Parameters:
+    ///   - packageName: The app's package name, such as `com.example.app`.
+    ///   - externalTransactionId: 1-63 characters from `a-zA-Z0-9_-`, unique within the app.
+    ///     It is never logged.
+    ///   - transaction: The `ExternalTransaction` request body, as Google documents it.
     public func createExternalTransaction(
         packageName: String, externalTransactionId: String, transaction: GooglePlayExternalTransaction
     ) async throws -> GooglePlayExternalTransaction {
@@ -463,7 +482,11 @@ extension GooglePlayClient {
     /// Refunds all or part of an external transaction
     /// (`externaltransactions.refundexternaltransaction`). Never retried.
     ///
-    /// - Parameter refundTime: When the refund happened, as an RFC 3339 time.
+    /// - Parameters:
+    ///   - packageName: The app's package name, such as `com.example.app`.
+    ///   - externalTransactionId: The transaction to refund. It is never logged.
+    ///   - refundTime: When the refund happened, as an RFC 3339 time.
+    ///   - refund: The whole remaining amount, or part of it under a refund id of its own.
     public func refundExternalTransaction(
         packageName: String, externalTransactionId: String, refundTime: String, refund: GooglePlayExternalTransactionRefund
     ) async throws -> GooglePlayExternalTransaction {

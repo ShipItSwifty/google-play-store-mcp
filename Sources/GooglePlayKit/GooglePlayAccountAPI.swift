@@ -97,6 +97,8 @@ extension GooglePlayClient {
     /// account-wide permissions and per-app grants.
     ///
     /// - Parameters:
+    ///   - developerId: The developer account id: the number after `/developers/` in a Play
+    ///     Console URL.
     ///   - pageSize: How many users to return; `nil` for Google's default.
     ///   - pageToken: `nextPageToken` from the previous page.
     public func listUsers(
@@ -114,7 +116,15 @@ extension GooglePlayClient {
     /// per-app access is added afterwards with ``createGrant(developerId:email:packageName:appLevelPermissions:)``.
     /// Never retried.
     ///
-    /// - Parameter expirationTime: When their access ends, as an RFC 3339 time in the future.
+    /// - Parameters:
+    ///   - developerId: The developer account id: the number after `/developers/` in a Play
+    ///     Console URL.
+    ///   - email: The address to invite, such as `user@example.com`. Refused before any request
+    ///     unless ``isPlausibleEmail(_:)``.
+    ///   - developerAccountPermissions: Account-wide permissions to give them. Empty, the
+    ///     default, gives none.
+    ///   - expirationTime: When their access ends, as an RFC 3339 time in the future. `nil`
+    ///     sets no expiry.
     public func createUser(
         developerId: String, email: String,
         developerAccountPermissions: [GooglePlayDeveloperAccountPermission] = [],
@@ -135,6 +145,9 @@ extension GooglePlayClient {
     /// (`users.patch`). The update mask names only what is given. Never retried.
     ///
     /// - Parameters:
+    ///   - developerId: The developer account id: the number after `/developers/` in a Play
+    ///     Console URL.
+    ///   - email: The email address of the user to change.
     ///   - developerAccountPermissions: The complete new list, replacing the current one; an
     ///     empty list removes every account-wide permission. `nil` leaves them unchanged.
     ///   - expiration: The new expiry, or `nil` to leave it unchanged.
