@@ -50,7 +50,8 @@ extension PlayTools {
                 catalogPageSizeArgument("subscriptions", default: 20),
                 catalogPageTokenArgument,
                 .boolean("includeOfferCounts", "Count each base plan's offers (default true; one extra read per 1000 offers)."),
-            ]
+            ],
+            isReadOnly: true
         ) { arguments, client in
             let packageName = try arguments.packageName()
             let productIds = try arguments.stringList("productIds")
@@ -100,7 +101,8 @@ extension PlayTools {
                 .stringArray("offerIds", "Read only these offers (needs productId and basePlanId)."),
                 catalogPageSizeArgument("offers", default: 50),
                 catalogPageTokenArgument,
-            ]
+            ],
+            isReadOnly: true
         ) { arguments, client in
             let packageName = try arguments.packageName()
             let productId = arguments.string("productId") ?? GooglePlayClient.allParents
@@ -154,7 +156,8 @@ extension PlayTools {
                 .stringArray("productIds", "Read only these products, in full (1-\(GooglePlayClient.monetizationBatchLimit))."),
                 catalogPageSizeArgument("products", default: 20),
                 catalogPageTokenArgument,
-            ]
+            ],
+            isReadOnly: true
         ) { arguments, client in
             let packageName = try arguments.packageName()
             let productIds = try arguments.stringList("productIds")
@@ -195,7 +198,8 @@ extension PlayTools {
                 .stringArray("offerIds", "Read only these offers (needs productId and purchaseOptionId)."),
                 catalogPageSizeArgument("offers", default: 50),
                 catalogPageTokenArgument,
-            ]
+            ],
+            isReadOnly: true
         ) { arguments, client in
             let packageName = try arguments.packageName()
             let productId = arguments.string("productId") ?? GooglePlayClient.allParents
@@ -243,7 +247,8 @@ extension PlayTools {
                 packageArgument,
                 .stringArray("skus", "Read only these products (1-\(GooglePlayClient.monetizationBatchLimit))."),
                 catalogPageTokenArgument,
-            ]
+            ],
+            isReadOnly: true
         ) { arguments, client in
             let packageName = try arguments.packageName()
             let skus = try arguments.stringList("skus")
@@ -289,7 +294,8 @@ extension PlayTools {
                 .string("currencyCode", "ISO 4217 currency of price, e.g. USD.", required: true),
                 .string("productTaxCategoryCode", "Product tax category the price applies to. Omit for the default category."),
                 .stringArray("regions", "Region codes to show in the text, e.g. [\"US\",\"DE\"]. Omit for the largest markets."),
-            ]
+            ],
+            isReadOnly: true
         ) { arguments, client in
             let packageName = try arguments.packageName()
             let price = try GooglePlayMoney.parse(

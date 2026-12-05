@@ -118,11 +118,16 @@ extension PlayTools {
                     arguments, "confirmDelete",
                     "This permanently deletes subscription '\(productId)' of \(packageName). Google allows it only for a "
                         + "subscription that never had a published base plan.")
-                try await client().deleteSubscription(packageName: packageName, productId: productId)
+                let outcome = try await deleteOutcome {
+                    try await client().deleteSubscription(packageName: packageName, productId: productId)
+                }
+                let text = deletionText(
+                    outcome, confirmed: "Deleted subscription \(productId) of \(packageName).",
+                    subject: "Subscription \(productId) of \(packageName)")
                 return try .rendered(
-                    "Deleted subscription \(productId) of \(packageName). \(appliedImmediately)",
+                    "\(text) \(appliedImmediately)",
                     structured: ToolOutput.CatalogWrite(
-                        packageName: packageName, resource: "subscription", action: action, ids: ids))
+                        packageName: packageName, resource: "subscription", action: action, ids: ids, deleteOutcome: outcome))
             }
         },
 
@@ -184,10 +189,16 @@ extension PlayTools {
                 try rejectUnused(arguments, action: action, allowed: ["productId", "basePlanId", "confirmDelete"])
                 try requireConfirmation(
                     arguments, "confirmDelete", "This permanently deletes \(name). Google allows it only for a draft base plan.")
-                try await client().deleteBasePlan(packageName: packageName, productId: productId, basePlanId: basePlanId)
+                let outcome = try await deleteOutcome {
+                    try await client().deleteBasePlan(packageName: packageName, productId: productId, basePlanId: basePlanId)
+                }
+                let text = deletionText(
+                    outcome, confirmed: "Deleted \(name).",
+                    subject: "Base plan '\(basePlanId)' of subscription '\(productId)' (\(packageName))")
                 return try .rendered(
-                    "Deleted \(name). \(appliedImmediately)",
-                    structured: ToolOutput.CatalogWrite(packageName: packageName, resource: "basePlan", action: action, ids: ids))
+                    "\(text) \(appliedImmediately)",
+                    structured: ToolOutput.CatalogWrite(
+                        packageName: packageName, resource: "basePlan", action: action, ids: ids, deleteOutcome: outcome))
             default:
                 try rejectUnused(
                     arguments, action: action,
@@ -302,9 +313,15 @@ extension PlayTools {
                 try rejectUnused(arguments, action: action, allowed: Set(base + ["confirmDelete"]))
                 try requireConfirmation(
                     arguments, "confirmDelete", "This permanently deletes \(name). Google allows it only for a draft offer.")
-                try await client().deleteSubscriptionOffer(
-                    packageName: packageName, productId: productId, basePlanId: basePlanId, offerId: offerId)
-                return try .rendered("Deleted \(name). \(appliedImmediately)", structured: output)
+                let outcome = try await deleteOutcome {
+                    try await client().deleteSubscriptionOffer(
+                        packageName: packageName, productId: productId, basePlanId: basePlanId, offerId: offerId)
+                }
+                output.deleteOutcome = outcome
+                let text = deletionText(
+                    outcome, confirmed: "Deleted \(name).",
+                    subject: "Offer '\(offerId)' of base plan '\(basePlanId)' of subscription '\(productId)' (\(packageName))")
+                return try .rendered("\(text) \(appliedImmediately)", structured: output)
             }
             output.subscriptionOffer = saved
             return try .rendered(
@@ -352,11 +369,17 @@ extension PlayTools {
                 try requireConfirmation(
                     arguments, "confirmDelete",
                     "This permanently deletes one-time product '\(productId)' of \(packageName) and its purchase options.")
-                try await client().deleteOneTimeProduct(packageName: packageName, productId: productId, latencyTolerance: tolerance)
+                let outcome = try await deleteOutcome {
+                    try await client().deleteOneTimeProduct(
+                        packageName: packageName, productId: productId, latencyTolerance: tolerance)
+                }
+                let text = deletionText(
+                    outcome, confirmed: "Deleted one-time product \(productId) of \(packageName).",
+                    subject: "One-time product \(productId) of \(packageName)")
                 return try .rendered(
-                    "Deleted one-time product \(productId) of \(packageName). \(appliedImmediately)",
+                    "\(text) \(appliedImmediately)",
                     structured: ToolOutput.CatalogWrite(
-                        packageName: packageName, resource: "oneTimeProduct", action: action, ids: ids))
+                        packageName: packageName, resource: "oneTimeProduct", action: action, ids: ids, deleteOutcome: outcome))
             }
             try rejectUnused(
                 arguments, action: action,
@@ -604,12 +627,18 @@ extension PlayTools {
                 try requireConfirmation(
                     arguments, "confirmDelete", "This permanently deletes in-app product '\(sku)' of \(packageName).")
                 let play = try client()
-                try await withLegacyInAppProductsGuidance {
-                    try await play.deleteInAppProduct(packageName: packageName, sku: sku, latencyTolerance: tolerance)
+                let outcome = try await deleteOutcome {
+                    try await withLegacyInAppProductsGuidance {
+                        try await play.deleteInAppProduct(packageName: packageName, sku: sku, latencyTolerance: tolerance)
+                    }
                 }
+                let text = deletionText(
+                    outcome, confirmed: "Deleted in-app product \(sku) of \(packageName).",
+                    subject: "In-app product \(sku) of \(packageName)")
                 return try .rendered(
-                    "Deleted in-app product \(sku) of \(packageName). \(appliedImmediately)",
-                    structured: ToolOutput.CatalogWrite(packageName: packageName, resource: "inAppProduct", action: action, ids: ids))
+                    "\(text) \(appliedImmediately)",
+                    structured: ToolOutput.CatalogWrite(
+                        packageName: packageName, resource: "inAppProduct", action: action, ids: ids, deleteOutcome: outcome))
             }
             let allowed: Set<String> =
                 switch action {

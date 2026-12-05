@@ -54,6 +54,9 @@ extension GooglePlayClient {
     /// `body` threw. A deletion failure after a successful read is reported; after a failed
     /// read, cleanup is best effort and preserves the original error.
     ///
+    /// The deletion is sent even when the calling task has been cancelled, and this returns only
+    /// once it has finished or failed. A cancelled call still throws its original error.
+    ///
     /// Never commits. Use this for every read path; use ``GooglePlayUploadService`` for writes.
     public func withReadOnlyEdit<T>(
         packageName: String,
@@ -65,12 +68,32 @@ extension GooglePlayClient {
             result = try await body(edit.id)
         } catch {
             // Cleanup must not mask the original failure.
-            try? await deleteEdit(packageName: packageName, editId: edit.id)
+            try? await discardEdit(packageName: packageName, editId: edit.id)
             throw error
         }
         // A successful read must not hide a pending edit if deletion fails.
-        try await deleteEdit(packageName: packageName, editId: edit.id)
+        try await discardEdit(packageName: packageName, editId: edit.id)
         return result
+    }
+
+    /// Deletes an edit this package opened, from a task the caller's cancellation cannot reach,
+    /// and waits for the request to finish.
+    ///
+    /// Cleanup usually runs because something failed, and often what failed is that the task was
+    /// cancelled: the host abandoned the call, or an `async let` sibling threw. A request made from
+    /// a cancelled task is never sent on swift-corelibs-foundation and is abandoned at once on
+    /// Apple platforms, which would leave the edit open. An unstructured task does not inherit
+    /// cancellation, so the delete is sent and retried as usual, and awaiting its value keeps
+    /// this call from returning before the edit is gone or the delete has failed.
+    ///
+    /// The delete is not reported to ``recordingDeleteOutcomes(_:)``: it is housekeeping, not a
+    /// deletion the caller asked for.
+    func discardEdit(packageName: String, editId: String) async throws {
+        let path = try editPath(packageName, editId)
+        let client = self
+        try await Task {
+            try await client.delete(path, recordsOutcome: false)
+        }.value
     }
 
     // MARK: - Tracks
@@ -157,6 +180,8 @@ extension GooglePlayClient {
     ///
     /// The write-side counterpart of ``withReadOnlyEdit(packageName:_:)``. A failed commit also
     /// deletes the edit, so a rejected change never lingers as a pending edit in the Play Console.
+    /// The deletion is sent even when the calling task has been cancelled; the cancellation is
+    /// still what this throws.
     public func withCommittedEdit<T>(
         packageName: String,
         options: GooglePlayCommitOptions = .default,
@@ -169,7 +194,7 @@ extension GooglePlayClient {
             return result
         } catch {
             // Cleanup must not mask the original failure.
-            try? await deleteEdit(packageName: packageName, editId: edit.id)
+            try? await discardEdit(packageName: packageName, editId: edit.id)
             throw error
         }
     }

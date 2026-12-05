@@ -254,6 +254,17 @@ struct GooglePlayPurchaseRedactionTests {
                 "/androidpublisher/v3/applications/a/purchases/voidedpurchases"
             ),
             ("/v1beta1/apps/a/anomalies", "/v1beta1/apps/a/anomalies"),
+            (
+                "/androidpublisher/v3/applications/a/purchases/subscriptionsv2/%74okens/secret",
+                "/androidpublisher/v3/applications/a/purchases/subscriptionsv2/%74okens/…"
+            ),
+            ("/androidpublisher/v3/applications/a/%6Frders/GPA.1234", "/androidpublisher/v3/applications/a/%6Frders/…"),
+            ("/androidpublisher/v3/developers/1/%75sers/user@example.com", "/androidpublisher/v3/developers/1/%75sers/…"),
+            (
+                "/androidpublisher/v3/applications/a/external%54ransactions/txn-1",
+                "/androidpublisher/v3/applications/a/external%54ransactions/…"
+            ),
+            ("/androidpublisher/v3/applications/a/Orders/GPA.1234", "/androidpublisher/v3/applications/a/Orders/GPA.1234"),
         ])
     func loggablePath(path: String, expected: String) {
         #expect(GooglePlayClient.loggablePath(path) == expected)

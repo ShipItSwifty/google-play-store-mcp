@@ -44,7 +44,8 @@ extension PlayTools {
                     required: true),
                 .string("api", "Which API to call. Defaults to publisher.", allowedValues: apiNames),
             ],
-            title: "Raw API GET"
+            title: "Raw API GET",
+            isReadOnly: true
         ) { arguments, client in
             let api =
                 try arguments.choice("api", from: apiNames).flatMap(GooglePlayClient.API.init(rawValue:))
@@ -103,9 +104,12 @@ struct RawGetRequest: Equatable {
         guard value.hasPrefix("/") else {
             throw Self.refusal("path must start with \(api.versionPrefix)/.")
         }
-        let forbidden = CharacterSet.whitespacesAndNewlines.union(.controlCharacters).union(CharacterSet(charactersIn: "#\\"))
+        // `;` is refused too, in the path and the query alike: no Google path or query needs it
+        // unencoded, and a server that also splits parameters on it would read `?x=1;alt=media`
+        // as a parameter the `&` split below never sees.
+        let forbidden = CharacterSet.whitespacesAndNewlines.union(.controlCharacters).union(CharacterSet(charactersIn: "#\\;"))
         guard value.unicodeScalars.allSatisfy({ !forbidden.contains($0) }) else {
-            throw Self.refusal("path must not contain whitespace, control characters, '#', or '\\'.")
+            throw Self.refusal("path must not contain whitespace, control characters, '#', '\\', or ';'.")
         }
 
         if let packageName {
@@ -122,6 +126,10 @@ struct RawGetRequest: Equatable {
         guard let decoded = pathPart.removingPercentEncoding else {
             throw Self.refusal("path has malformed percent-encoding.")
         }
+        if let escape = Self.encodedUnreservedCharacter(in: pathPart) {
+            throw Self.refusal(
+                "path percent-encodes '\(escape)', which never needs encoding; write the character itself.")
+        }
         let segments = decoded.split(separator: "/", omittingEmptySubsequences: false).map(String.init)
         guard !segments.contains(".."), !segments.contains(".") else {
             throw Self.refusal("'.' and '..' segments are not allowed.")
@@ -133,8 +141,20 @@ struct RawGetRequest: Equatable {
             throw Self.refusal("\(api.rawValue) paths must start with \(api.versionPrefix)/.\(hint)")
         }
 
-        if segments.last?.hasSuffix(":download") == true {
+        // The first segment is the empty one before the leading `/`. Any other empty segment, a
+        // trailing `/` included, names no resource and would hide the last real segment from the
+        // checks below: `…:download/` would end in an empty segment rather than `:download`.
+        guard !segments.dropFirst().contains("") else {
+            throw Self.refusal("path must not contain empty segments ('//') or end with '/'.")
+        }
+
+        if segments.contains(where: { $0.lowercased().hasSuffix(":download") }) {
             throw Self.refusal("media downloads (':download') are not supported; this tool returns JSON only.")
+        }
+        if api == .publisher, segments.count > 4, segments[3] == "applications",
+            !ToolArguments.isValidPackageName(segments[4])
+        {
+            throw Self.refusal("'\(segments[4])' is not a valid Android package name.")
         }
         for pair in queryPart.split(separator: "&") {
             let field = pair.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false)
@@ -188,6 +208,30 @@ struct RawGetRequest: Equatable {
             result = result.replacingOccurrences(of: PlayTools.editPlaceholder, with: encoded)
         }
         return query.isEmpty ? result : "\(result)?\(query)"
+    }
+
+    /// The first unreserved character (a letter, digit, `-`, `.`, `_`, or `~`) that `path`
+    /// percent-encodes, as `%74` for `t`, or `nil`.
+    ///
+    /// No Google path needs one encoded, and an encoded one can spell a route name, such as
+    /// `%74okens` for `tokens`, past a check that compares text.
+    static func encodedUnreservedCharacter(in path: String) -> Character? {
+        let bytes = Array(path.utf8)
+        var index = 0
+        while index + 2 < bytes.count {
+            defer { index += 1 }
+            guard bytes[index] == UInt8(ascii: "%"),
+                let byte = UInt8(String(decoding: bytes[(index + 1)...(index + 2)], as: UTF8.self), radix: 16)
+            else { continue }
+            let scalar = Unicode.Scalar(byte)
+            let isUnreserved =
+                ("a"..."z").contains(scalar) || ("A"..."Z").contains(scalar) || ("0"..."9").contains(scalar)
+                || "-._~".unicodeScalars.contains(scalar)
+            if isUnreserved {
+                return Character(scalar)
+            }
+        }
+        return nil
     }
 
     private static func refusal(_ reason: String) -> GoogleAPIError {

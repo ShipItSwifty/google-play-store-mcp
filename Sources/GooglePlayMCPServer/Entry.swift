@@ -198,10 +198,20 @@ struct GooglePlayMCP {
             If the user asks to release or change a rollout, tell them to enable writes rather than \
             looking for a workaround.
             """
+        // A configured default that is not a package name is never repeated here: every call that
+        // relies on it fails instead, naming the variable.
         let package =
-            defaultPackageName.map {
-                "Every tool takes the app's packageName; when omitted it defaults to \($0)."
-            } ?? "Every tool takes the app's packageName (e.g. com.example.app)."
+            switch defaultPackageName {
+            case let name? where ToolArguments.isValidPackageName(name):
+                "Every tool takes the app's packageName; when omitted it defaults to \(name)."
+            case .some:
+                """
+                Every tool takes the app's packageName (e.g. com.example.app). GOOGLE_PLAY_PACKAGE_NAME is \
+                set but is not a valid package name, so pass packageName on every call.
+                """
+            case nil:
+                "Every tool takes the app's packageName (e.g. com.example.app)."
+            }
         return """
             Google Play Developer API tools. \(package)
             Start with play_release_overview: it returns tracks, rollout fractions, bundles, and APKs in one \

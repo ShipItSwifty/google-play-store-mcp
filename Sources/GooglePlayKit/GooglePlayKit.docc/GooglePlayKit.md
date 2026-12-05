@@ -137,6 +137,8 @@ building on the lower-level edit methods.
 ### Reliability
 
 - ``GooglePlayRetryPolicy``
+- ``GooglePlayClient/recordingDeleteOutcomes(_:)``
+- ``GooglePlayDeleteOutcome``
 
 ### Working with edits directly
 

@@ -106,12 +106,31 @@ a failed read does not replace the original error. Every read helper (`listTrack
 `promoteRelease`) deletes its edit if any step fails, including the commit. Calls that are not
 edit-scoped (`listReviews`, `replyToReview`) create no edit at all.
 
+This holds when the calling task is cancelled, too: the delete is sent from an unstructured task
+the cancellation does not reach, and the call returns only once it has finished or failed. The
+caller still sees the original error, the cancellation included.
+
 ## Retries
 
 The client retries idempotent requests (`GET`, `PUT`, `DELETE`) up to three times on a dropped
 connection, `408`, `429`, and `500`/`502`/`503`/`504`, backing off from 0.5s and honouring
 `Retry-After` up to 8s. It never retries a `POST`, so creating, committing, uploading, and
 replying are each sent once. Pass `retryPolicy: .none` to any initializer to turn retries off.
+
+A `DELETE` whose retry answers `404` does not throw: the first attempt may have deleted the
+resource and only its response was lost. That `404` cannot tell this apart from a resource that
+never existed, so wrap the call in `GooglePlayClient.recordingDeleteOutcomes(_:)` when you need to
+say which; it returns `.deleted` for a confirmed delete and `.notFoundOnRetry` for this case. A
+`404` on the first attempt always throws.
+
+```swift
+let (_, outcomes) = try await GooglePlayClient.recordingDeleteOutcomes {
+    try await client.deleteSubscription(packageName: "com.example.app", productId: "premium")
+}
+if outcomes.contains(.notFoundOnRetry) {
+    print("Already absent: deleted by an earlier attempt, or never there.")
+}
+```
 
 ## Errors
 

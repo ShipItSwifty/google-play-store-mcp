@@ -135,6 +135,23 @@ repeated. Every purchase, order, and external transaction write is a `POST` and 
 Account administration follows the same rule: inviting a user, granting, patching, and app
 signing are `POST` or `PATCH` and never retried; removing a user or a grant is a `DELETE` and is.
 
+A `DELETE` that fails transiently and then answers `404` on the retry does not fail the call,
+since the first attempt may have deleted the resource with only its response lost. It is not
+reported as a deletion either, because the resource may never have existed: the delete tools say
+it "was not found on a retry after a transient error: it was either deleted by the first attempt
+or did not exist", and set `deleteOutcome` to `notFoundOnRetry` (catalog and account tools) or
+list the affected ids in `notFoundOnRetry` (`play_delete_listings`, `play_delete_images`). A `404`
+on the first attempt is still an error.
+
+A tool call the host cancels still deletes the edit it opened: the cleanup is sent from outside
+the cancelled call and the call waits for it, so no draft edit is left behind.
+
+Numeric arguments are read strictly: a value that is not a finite number fails the call, and
+`maxResults` on `play_list_reviews` is clamped into its advertised range however large it is.
+A `packageName`, passed or defaulted from `GOOGLE_PLAY_PACKAGE_NAME`, must have the shape of an
+Android application ID: two or more segments joined by single dots, each starting with a letter
+and holding only letters, digits, and underscores (`com.example.app`).
+
 ### Android vitals
 
 The vitals tools call the **Play Developer Reporting API**
@@ -160,8 +177,11 @@ apps categorised as games, and that refusal says so instead of suggesting a setu
 
 `play_api_get` sends one `GET` to a fixed host: `androidpublisher.googleapis.com` (paths under
 `/androidpublisher/v3/`) or, with `api: reporting`, `playdeveloperreporting.googleapis.com` (paths
-under `/v1beta1/`). It refuses absolute URLs, `.` and `..` segments, other prefixes, unfilled
-placeholders, and media downloads (`alt=media`, `…:download`). `{packageName}` is filled from the
+under `/v1beta1/`). It refuses absolute URLs, `.` and `..` segments, empty segments (including a
+trailing `/`), `;` anywhere, a percent-encoded letter, digit, `-`, `.`, `_`, or `~` (nothing needs
+one encoded), a package segment after `applications/` that is not a package name, other prefixes,
+unfilled placeholders, and media downloads (`alt=media`, `:download` on any segment).
+`{packageName}` is filled from the
 argument; a path with `{editId}` (as `/applications/<package>/edits/{editId}/…`) runs inside a
 throwaway edit that is always deleted, never committed. Bodies over 100,000 bytes are cut with a
 notice. It returns text only, with no `structuredContent`, so hosts that prefer structured output
@@ -381,11 +401,14 @@ the user's email address. None of it is edit-scoped: a change applies when Googl
   (`projects/…/locations/…/keyRings/…/cryptoKeys/…/cryptoKeyVersions/…`) must already grant Google
   Play's service account Decrypt and Sign. Certificates are read from local PEM files (at most
   65,536 bytes, with a `BEGIN CERTIFICATE` block) and the rotation lineage from the file
-  `apksigner rotate` writes (at most 1,048,576 bytes); both are sent base64-encoded. Neither an
+  `apksigner rotate` writes (at most 1,048,576 bytes); both are sent base64-encoded. No file is
+  opened or inspected until `confirm` is given: the refusal names the paths as passed, and reads
+  the same whether or not they exist. Neither an
   enrollment nor a rotation can be undone through this server.
 - **Personal data.** `play_list_users` returns the email addresses of everyone with access to the
   account. Email addresses are never logged (the path segment after `users/` is replaced) and an
   error from Google names one only as `u…@example.com`, even when Google's message repeats it.
+- `play_manage_user_grant` takes a draft app's numeric id in place of a package name.
 - Developer account ids and app package names in paths are percent-encoded as one segment, and
   an email address must look like one (one `@`, a domain with a dot, no `/`, `\`, `?`, `#`, `%`,
   `:`, or whitespace) before it is placed in a path.

@@ -179,6 +179,76 @@ struct RequestCancellationTests {
         #expect(isCancellation(failure))
     }
 
+    @Test("a task completed twice at once resumes the caller once, with the first outcome")
+    func helperCompletedTwice() async throws {
+        let url = try #require(Self.url)
+        let (session, sessionID) = makeMockSession { _ in .stall() }
+        defer { MockURLProtocol.unregister(sessionID: sessionID) }
+        let response = try #require(HTTPURLResponse(url: url, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: nil))
+
+        // A session whose delegate queue runs operations concurrently can deliver a response and a
+        // cancellation for one task from two threads. The second must not resume the continuation
+        // again, which would kill the process.
+        let tasks = Mutex<[URLSessionTask]>([])
+        let finished = await value(withinSeconds: 30) {
+            var outcomes = 0
+            for _ in 0..<200 {
+                let result = await Result {
+                    try await CancellationSafeRequest.run { completion in
+                        let task = session.dataTask(with: URLRequest(url: url))
+                        tasks.withLock { $0.append(task) }
+                        DispatchQueue.global().async {
+                            DispatchQueue.concurrentPerform(iterations: 2) { index in
+                                if index == 0 {
+                                    completion(Data("ok".utf8), response, nil)
+                                } else {
+                                    completion(nil, nil, URLError(.cancelled))
+                                }
+                            }
+                        }
+                        return task
+                    }
+                }
+                switch result {
+                case .success(let (data, _)) where data == Data("ok".utf8): outcomes += 1
+                case .failure(let error) where isCancellation(error): outcomes += 1
+                default: Issue.record("unexpected outcome: \(result)")
+                }
+            }
+            return outcomes
+        }
+        #expect(finished == 200, "every run must finish with exactly one of the two completions")
+
+        // The stalled requests stay in flight until cancelled. Wait for every one to end, so none
+        // reaches the mock after this session is gone and is recorded against the next test's.
+        let started = tasks.withLock { $0 }
+        started.forEach { $0.cancel() }
+        for _ in 0..<500 where started.contains(where: { $0.state != .completed }) {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(started.allSatisfy { $0.state == .completed })
+    }
+
+    @Test("a cancellation between creating and recording the task cancels the resumed request")
+    func helperCancelledBetweenCreateAndRecord() async throws {
+        let url = try #require(Self.url)
+        let (session, sessionID) = makeMockSession { _ in .stall() }
+        defer { MockURLProtocol.unregister(sessionID: sessionID) }
+
+        let result = await value(withinSeconds: 10) {
+            await Task {
+                try await CancellationSafeRequest.run { completion in
+                    let task = session.dataTask(with: URLRequest(url: url), completionHandler: completion)
+                    // The task exists but is neither resumed nor recorded yet.
+                    cancelCurrentTask()
+                    return task
+                }
+            }.result
+        }
+        let failure = try #require(result, "the request cancelled before it was recorded never finished").error
+        #expect(isCancellation(failure))
+    }
+
     @Test("a cancelled client request fails with the client's error, once", arguments: ["get", "upload"])
     func clientCancelledInFlight(kind: String) async throws {
         let (session, sessionID) = makeMockSession { _ in .stall() }
@@ -256,6 +326,17 @@ struct RequestCancellationTests {
         }
         let failure = try #require(result, "the continuation was never resumed").error
         #expect(failure is GoogleAPIError)
+    }
+}
+
+extension Result where Failure == any Error {
+    /// The outcome of `body`.
+    fileprivate init(catching body: () async throws -> Success) async {
+        do {
+            self = .success(try await body())
+        } catch {
+            self = .failure(error)
+        }
     }
 }
 

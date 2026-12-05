@@ -51,7 +51,8 @@ extension PlayTools {
                 packageArgument,
                 languageArgument(required: false, "Only this language's listing, e.g. en-US. Omit for every language."),
                 .boolean("includeImages", "Count each language's images by type (default true)."),
-            ]
+            ],
+            isReadOnly: true
         ) { arguments, client in
             let packageName = try arguments.packageName()
             let language = arguments.string("language")
@@ -80,7 +81,8 @@ extension PlayTools {
                 packageArgument,
                 languageArgument(required: true, "Language of the listing, e.g. en-US. It must have a listing."),
                 .string("imageType", "Only this image type. Omit for every type.", allowedValues: imageTypeNames),
-            ]
+            ],
+            isReadOnly: true
         ) { arguments, client in
             let packageName = try arguments.packageName()
             let language = try arguments.require("language")
@@ -105,7 +107,8 @@ extension PlayTools {
             arguments: [
                 packageArgument,
                 .string("track", "Track name, e.g. internal, alpha, beta, or production.", required: true),
-            ]
+            ],
+            isReadOnly: true
         ) { arguments, client in
             let packageName = try arguments.packageName()
             let track = try arguments.require("track")
@@ -178,16 +181,26 @@ extension PlayTools {
             let all = try arguments.bool("allLanguages") ?? false
             let commitOptions = try arguments.commitOptions()
             let committed: GooglePlayCommittedEdit<[String]>
+            let notFoundOnRetry: [String]
             switch (languages, all) {
             case (nil, true):
                 try requireConfirmation(
                     arguments,
                     "This deletes every localized store listing of \(packageName), in every language. Pass "
                         + "confirmDeleteAll: true once the user has agreed.")
-                committed = try await client().removeAllListings(packageName: packageName, commitOptions: commitOptions)
+                let recorded = try await GooglePlayClient.recordingDeleteOutcomes {
+                    try await client().removeAllListings(packageName: packageName, commitOptions: commitOptions)
+                }
+                committed = recorded.value
+                notFoundOnRetry = recorded.outcomes.contains(.notFoundOnRetry) ? committed.value : []
             case (let languages?, false):
-                committed = try await client().removeListings(
-                    packageName: packageName, languages: languages, commitOptions: commitOptions)
+                let recorded = try await GooglePlayClient.recordingDeleteOutcomes {
+                    try await client().removeListings(
+                        packageName: packageName, languages: languages, commitOptions: commitOptions)
+                }
+                committed = recorded.value
+                // The listings are deleted one at a time, in order, so the outcomes line up with them.
+                notFoundOnRetry = zip(languages, recorded.outcomes).filter { $0.1 == .notFoundOnRetry }.map(\.0)
             case (.some, true):
                 throw GoogleAPIError.invalidConfiguration(reason: "Pass languages or allLanguages, not both.")
             case (nil, false):
@@ -195,11 +208,18 @@ extension PlayTools {
                     reason: "Pass languages to delete, or allLanguages and confirmDeleteAll to delete every listing.")
             }
             let output = ToolOutput.ListingsDeletion(
-                packageName: packageName, editId: committed.editId, allLanguages: all, deletedLanguages: committed.value)
+                packageName: packageName, editId: committed.editId, allLanguages: all, deletedLanguages: committed.value,
+                notFoundOnRetry: notFoundOnRetry.isEmpty ? nil : notFoundOnRetry)
             let names = committed.value.isEmpty ? "no listings existed" : committed.value.joined(separator: ", ")
-            return try .rendered(
-                "Committed edit \(committed.editId) for \(packageName): deleted the store listings of \(names).",
-                structured: output)
+            var text = "Committed edit \(committed.editId) for \(packageName): deleted the store listings of \(names)."
+            if !notFoundOnRetry.isEmpty {
+                let subject =
+                    all
+                    ? "The store listings of \(packageName)"
+                    : "The store listing of \(notFoundOnRetry.joined(separator: ", "))"
+                text += " " + notFoundOnRetryText(subject)
+            }
+            return try .rendered(text, structured: output)
         },
 
         ToolSpec(
@@ -321,12 +341,18 @@ extension PlayTools {
                     imageType: imageType.rawValue, allImages: true,
                     deletedImageIds: committed.value.compactMap(\.id), deleted: committed.value)
             case (let imageIds?, false):
-                let committed = try await client().removeImages(
-                    packageName: packageName, language: language, imageType: imageType, imageIds: imageIds,
-                    commitOptions: commitOptions)
+                let recorded = try await GooglePlayClient.recordingDeleteOutcomes {
+                    try await client().removeImages(
+                        packageName: packageName, language: language, imageType: imageType, imageIds: imageIds,
+                        commitOptions: commitOptions)
+                }
+                let committed = recorded.value
+                // The images are deleted one at a time, in order, so the outcomes line up with them.
+                let notFound = zip(imageIds, recorded.outcomes).filter { $0.1 == .notFoundOnRetry }.map(\.0)
                 output = ToolOutput.ImagesDeletion(
                     packageName: packageName, editId: committed.editId, language: language,
-                    imageType: imageType.rawValue, allImages: false, deletedImageIds: committed.value, deleted: nil)
+                    imageType: imageType.rawValue, allImages: false, deletedImageIds: committed.value, deleted: nil,
+                    notFoundOnRetry: notFound.isEmpty ? nil : notFound)
             case (.some, true):
                 throw GoogleAPIError.invalidConfiguration(reason: "Pass imageIds or allImages, not both.")
             case (nil, false):
@@ -334,12 +360,14 @@ extension PlayTools {
                     reason: "Pass imageIds to delete, or allImages and confirmDeleteAll to delete every image of the type.")
             }
             let ids = output.deletedImageIds.isEmpty ? "none" : output.deletedImageIds.joined(separator: ", ")
-            return try .rendered(
-                """
+            var text = """
                 Committed edit \(output.editId) for \(packageName): deleted \(output.deletedImageIds.count) \
                 \(output.imageType) image(s) of the \(language) listing (ids: \(ids)).
-                """,
-                structured: output)
+                """
+            if let notFound = output.notFoundOnRetry {
+                text += " " + notFoundOnRetryText("Image \(notFound.joined(separator: ", "))")
+            }
+            return try .rendered(text, structured: output)
         },
 
         ToolSpec(

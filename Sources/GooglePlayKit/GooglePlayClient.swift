@@ -1,6 +1,7 @@
 import Foundation
 import GoogleAuthKit
 import Logging
+import Synchronization
 
 #if canImport(FoundationNetworking)
 import FoundationNetworking
@@ -252,11 +253,48 @@ public struct GooglePlayClient: Sendable {
     /// Performs a DELETE request, discarding the (empty) response body.
     ///
     /// `edits.delete` returns 204 with no content, so there is nothing to decode. Retried on a
-    /// transient failure; a `404` on a retry counts as success, because it means an earlier
-    /// attempt deleted the resource and only its response was lost.
+    /// transient failure. A `404` on a retry does not throw, since the first attempt may have
+    /// deleted the resource and only its response was lost, but it does not prove that either:
+    /// the resource may never have existed. ``recordingDeleteOutcomes(_:)`` tells the two
+    /// answers apart for a caller that has to say which. A `404` on the first attempt throws.
     public func delete(_ path: String) async throws {
-        _ = try await send(try request("DELETE", path), notFoundOnRetryIsSuccess: true)
+        try await delete(path, recordsOutcome: true)
     }
+
+    /// Performs a DELETE request and, when `recordsOutcome` is set, reports what it established
+    /// to the recorder of an enclosing ``recordingDeleteOutcomes(_:)``.
+    func delete(_ path: String, recordsOutcome: Bool) async throws {
+        let response = try await send(try request("DELETE", path), notFoundOnRetryIsSuccess: true)
+        if recordsOutcome {
+            Self.deleteOutcomeRecorder?.record(response.notFoundOnRetry ? .notFoundOnRetry : .deleted)
+        }
+    }
+
+    /// Runs `operation` and returns, with its value, what each `DELETE` it sent through
+    /// ``delete(_:)`` established, in the order they finished.
+    ///
+    /// Every method that deletes one resource with a `DELETE`, such as
+    /// `deleteSubscription(packageName:productId:)` or
+    /// `deleteListing(packageName:editId:language:)`, goes through ``delete(_:)``, so wrapping
+    /// the call is how a caller learns whether Google confirmed the deletion or only answered
+    /// `404` on a retry. Deletes made from child tasks of `operation` are recorded too. The edit
+    /// deletions that ``withReadOnlyEdit(packageName:_:)``, ``withCommittedEdit(packageName:options:_:)``,
+    /// and ``GooglePlayUploadService`` make on their own are not.
+    ///
+    /// - Parameter operation: The work whose deletes to record.
+    /// - Returns: The value of `operation`, and one outcome per recorded `DELETE`.
+    public static func recordingDeleteOutcomes<T>(
+        _ operation: () async throws -> T
+    ) async throws -> (value: T, outcomes: [GooglePlayDeleteOutcome]) {
+        let recorder = DeleteOutcomeRecorder()
+        let value = try await $deleteOutcomeRecorder.withValue(recorder) {
+            try await operation()
+        }
+        return (value, recorder.outcomes)
+    }
+
+    /// Where ``delete(_:)`` reports its outcome, set by ``recordingDeleteOutcomes(_:)``.
+    @TaskLocal static var deleteOutcomeRecorder: DeleteOutcomeRecorder?
 
     /// Performs a DELETE request and decodes its response, or returns `nil` when the body is
     /// empty. Retried on a transient failure, like every DELETE.
@@ -409,11 +447,26 @@ public struct GooglePlayClient: Sendable {
     ///
     /// Idempotent methods (`GET`, `PUT`, `DELETE`) are retried under ``retryPolicy`` when Play
     /// answers with a transient status or the connection fails. Everything else is sent once.
+    private func send(_ request: URLRequest, api: API = .publisher) async throws -> Data {
+        try await send(request, api: api, notFoundOnRetryIsSuccess: false).data
+    }
+
+    /// What ``send(_:api:notFoundOnRetryIsSuccess:)`` returns: the body, and whether it was a
+    /// `404` that a retry answered rather than a 2xx.
+    private struct SentResponse {
+        let data: Data
+        let notFoundOnRetry: Bool
+    }
+
+    /// Authorizes and sends a request with retries, as ``send(_:api:)`` does.
+    ///
+    /// With `notFoundOnRetryIsSuccess` set, a `404` answered to a retry is returned rather than
+    /// thrown, flagged as such: the first attempt may have applied with its response lost.
     private func send(
         _ request: URLRequest,
         api: API = .publisher,
-        notFoundOnRetryIsSuccess: Bool = false
-    ) async throws -> Data {
+        notFoundOnRetryIsSuccess: Bool
+    ) async throws -> SentResponse {
         let method = request.httpMethod ?? "GET"
         let path = Self.loggablePath(of: request)
         let attempts = GooglePlayRetryPolicy.idempotentMethods.contains(method) ? max(1, retryPolicy.maxAttempts) : 1
@@ -438,12 +491,13 @@ public struct GooglePlayClient: Sendable {
                 let http = response as? HTTPURLResponse
                 logger.debug("\(method) \(api.rawValue) \(path) answered \(http?.statusCode ?? 0), \(data.count) bytes")
                 if let http, attempt > 1, notFoundOnRetryIsSuccess, http.statusCode == 404 {
-                    logger.info("\(method) \(path) returned 404 on retry; an earlier attempt already succeeded")
-                    return data
+                    logger.info(
+                        "\(method) \(path) returned 404 on retry; an earlier attempt deleted it, or it did not exist")
+                    return SentResponse(data: data, notFoundOnRetry: true)
                 }
                 do {
                     try Self.validate(response: response, data: data, path: path)
-                    return data
+                    return SentResponse(data: data, notFoundOnRetry: false)
                 } catch {
                     failure = Self.asAPIError(error)
                     retryAfter = http?.value(forHTTPHeaderField: "Retry-After")
@@ -492,11 +546,14 @@ public struct GooglePlayClient: Sendable {
     /// only a known custom method such as `:refund`.
     /// A query string, if any, is dropped: it can carry order ids (`orders:batchGet`). Pass the
     /// path percent-encoded, as ``loggablePath(of:)`` does, so an encoded `/` inside an identifier
-    /// cannot split it into segments that escape redaction.
+    /// cannot split it into segments that escape redaction. Each segment is compared to the
+    /// prefixes after percent-decoding, as Google routes it, so `%74okens` is `tokens`; the
+    /// comparison is case-sensitive, like Google's routes.
     static func loggablePath(_ path: String) -> String {
         let withoutQuery = path.split(separator: "?", maxSplits: 1, omittingEmptySubsequences: false).first ?? ""
         var segments = withoutQuery.split(separator: "/", omittingEmptySubsequences: false).map(String.init)
-        for index in segments.indices.dropLast() where redactedPathPrefixes.contains(segments[index]) {
+        for index in segments.indices.dropLast()
+        where redactedPathPrefixes.contains(segments[index].removingPercentEncoding ?? segments[index]) {
             let segment = segments[index + 1]
             var method = ""
             if let colon = segment.lastIndex(of: ":"), loggableCustomMethods.contains(String(segment[segment.index(after: colon)...])) {
@@ -584,6 +641,34 @@ public struct GooglePlayClient: Sendable {
                 body: String(data: data, encoding: .utf8) ?? "(empty)"
             )
         }
+    }
+}
+
+/// What a `DELETE` that did not throw established about the resource it addressed.
+///
+/// Read it with ``GooglePlayClient/recordingDeleteOutcomes(_:)``.
+public enum GooglePlayDeleteOutcome: String, Codable, Sendable, Equatable, CaseIterable {
+    /// Google answered the `DELETE` with a 2xx: this request deleted the resource.
+    case deleted
+    /// An attempt failed transiently and a retry answered `404`. Either the failed attempt deleted
+    /// the resource and only its response was lost, or the resource never existed; Google's
+    /// answers cannot tell the two apart. Either way nothing is there now.
+    case notFoundOnRetry
+}
+
+/// Collects the outcomes of the deletes made inside one
+/// ``GooglePlayClient/recordingDeleteOutcomes(_:)`` call.
+final class DeleteOutcomeRecorder: Sendable {
+    private let recorded = Mutex<[GooglePlayDeleteOutcome]>([])
+
+    /// Every outcome recorded so far, in order.
+    var outcomes: [GooglePlayDeleteOutcome] {
+        recorded.withLock { $0 }
+    }
+
+    /// Adds one outcome.
+    func record(_ outcome: GooglePlayDeleteOutcome) {
+        recorded.withLock { $0.append(outcome) }
     }
 }
 

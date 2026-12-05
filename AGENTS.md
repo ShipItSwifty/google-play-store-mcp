@@ -44,9 +44,12 @@ Extracted from [ShipItSwifty](https://github.com/ShipItSwifty/shipitswifty), whi
 1. **Reads never commit an edit.** Every edit-scoped read goes through
    `withReadOnlyEdit(packageName:_:)`, which deletes the edit on both the success and failure path.
    A leaked edit shows in the Play Console as a pending change and blocks a human from starting
-   their own, so this is a correctness requirement, not tidiness.
-2. **Writes clean up after themselves.** A failed `uploadAndRelease` deletes its edit before
-   rethrowing; cleanup errors are discarded so they cannot mask the real failure.
+   their own, so this is a correctness requirement, not tidiness. The delete goes through
+   `discardEdit`, which sends it from an unstructured task and awaits it: a cancelled task cannot
+   send a request, and a cancelled tool call is exactly when cleanup matters.
+2. **Writes clean up after themselves.** A failed `uploadAndRelease` or `withCommittedEdit`
+   deletes its edit before rethrowing, through `discardEdit` like the reads, so a cancellation does
+   not leave the edit open; cleanup errors are discarded so they cannot mask the real failure.
 3. **One error type.** Everything throws `GoogleAPIError`. Never introduce a second error enum —
    downstream consumers bridge exactly one.
 4. **All public types are `Sendable`**, Swift 6 strict concurrency throughout.
@@ -70,9 +73,12 @@ Extracted from [ShipItSwifty](https://github.com/ShipItSwifty/shipitswifty), whi
     changes already in review. The library keeps Play's default (`GooglePlayCommitOptions.default`)
     for compatibility, but every MCP tool that commits takes `PlayTools.commitArguments` and
     defaults to `errorIfInReview` via `ToolArguments.commitOptions()`.
-11. **A supplied argument must parse or fail.** Read optional numbers, integers, and booleans with
-    `ToolArguments.double`, `optionalInt`, and `bool`, which throw on a malformed value. Reading a
-    malformed `userFraction` as absent once meant a staged release could ship to every user.
+11. **A supplied argument must parse or fail, and never trap.** Read optional numbers, integers,
+    and booleans with `ToolArguments.double`, `optionalInt`, `int`, and `bool`, which throw on a
+    malformed or non-finite value. Reading a malformed `userFraction` as absent once meant a staged
+    release could ship to every user. Never convert a caller's `Double` with `Int(_:)` (it traps
+    outside `Int`'s range; use `Int(exactly:)` or compare first), and do arithmetic on caller amounts
+    with the `…ReportingOverflow` operations: a tool call must not be able to crash the process.
 
 12. **Two APIs, two scopes, one client.** The Play Developer API (`androidpublisher.googleapis.com`,
     scope `androidpublisher`) and the Play Developer Reporting API
@@ -83,12 +89,18 @@ Extracted from [ShipItSwifty](https://github.com/ShipItSwifty/shipitswifty), whi
 13. **`play_api_get` stays a read.** It sends only `GET`, only to the two fixed hosts, only under
     each API's version prefix, and runs `{editId}` paths inside `withReadOnlyEdit`. It returns
     text with no `structuredContent`, because a host that prefers structured output would
-    otherwise hide Google's body.
+    otherwise hide Google's body. Its guards check every segment and refuse spellings that would
+    slip past a text comparison: empty segments and a trailing `/`, `;`, and a percent-encoded
+    unreserved character (`%74okens`).
 
 14. **A package name is validated before it reaches a path.** `ToolArguments.packageName()` accepts
-    only ASCII letters, digits, underscores, and dots, for an explicit argument and for the
-    configured default alike. Package names are interpolated into request paths, so one carrying
-    `/`, `?`, or `..` would address a different resource than the tool names.
+    only the shape of an Android application ID (`ToolArguments.isValidPackageName`): two or more
+    segments joined by single dots, each starting with an ASCII letter and continuing with ASCII
+    letters, digits, or underscores. It applies to an explicit argument and to the configured
+    default alike, and `play_api_get` applies it to the segment after `applications/`. Package
+    names are interpolated into request paths, so one carrying `/`, `?`, `.`, or `..` would address
+    a different resource than the tool names. The one exception is `play_manage_user_grant`, which
+    also takes a draft app's all-digit id.
 15. **Every other identifier in a path is one encoded segment.** Track names, languages, image
     ids, review ids, and edit ids go through `GooglePlayClient.pathSegment(_:name:)`, which
     percent-encodes everything outside the URL path characters (and `/`) and refuses empty, `.`,
@@ -116,8 +128,9 @@ Extracted from [ShipItSwifty](https://github.com/ShipItSwifty/shipitswifty), whi
 19. **Purchase identifiers and email addresses stay out of logs and errors.** Purchase tokens,
     order ids, and external transaction ids go through `GooglePlayClient.purchaseSegment`, and
     developer account users' email addresses through `userSegment`; `loggablePath` replaces the
-    segment after `tokens/`, `orders/`, `externalTransactions/`, and `users/` (keeping only a known
-    custom method) and drops query strings, and errors name them only by `abbreviatedIdentifier`
+    segment after `tokens/`, `orders/`, `externalTransactions/`, and `users/` (compared after
+    percent-decoding, so `%74okens/` counts; keeping only a known custom method) and drops query
+    strings, and errors name them only by `abbreviatedIdentifier`
     or `abbreviatedEmail`, even when Google's error body repeats one. Purchase tool payloads leave out the buyer's address
     beyond country, profile and email fields, obfuscated account ids, survey free text, and
     developer payloads.
@@ -145,6 +158,15 @@ Extracted from [ShipItSwifty](https://github.com/ShipItSwifty/shipitswifty), whi
     `session.data(for:)`, and never call `task.cancel()` inside an `onCancel`
     (`CancellationSafeRequest.cancel(_:)`): on Linux, swift-corelibs-foundation's async methods
     deadlock when a request is cancelled as it completes, which `async let` and task groups do.
+    The helper resumes its continuation from the first completion only (a caller's session with a
+    concurrent delegate queue can complete a task twice), and resumes a task before recording it,
+    so a cancellation never reaches a task that has not been resumed.
+23. **A delete reports no more than Google's answers show.** `GooglePlayClient.delete(_:)` treats a
+    `404` on a retry as success, since the first attempt may have deleted the resource, but that
+    `404` also fits a resource that never existed. Delete tools therefore wrap the call in
+    `GooglePlayClient.recordingDeleteOutcomes(_:)` (via `PlayTools.deleteOutcome`) and, for
+    `.notFoundOnRetry`, say so in the text (`PlayTools.deletionText`) and in `structuredContent`
+    rather than "Deleted …". A new delete tool does the same.
 
 ## MCP SDK and protocol
 
@@ -177,7 +199,8 @@ Extracted from [ShipItSwifty](https://github.com/ShipItSwifty/shipitswifty), whi
    `arguments` array, so there is no separate schema to update and no dispatch `switch` to extend.
    Declare constraints on the argument (`allowedValues`, `minimum`/`maximum`,
    `exclusiveMinimum`/`exclusiveMaximum`) so hosts can reject a bad call before it reaches Play.
-2. Set `isReadOnly: false` for anything that changes Play state — that both gates it behind
+2. Every spec states `isReadOnly:`; there is no default, so a write cannot be advertised as a
+   read by omission. Set `isReadOnly: false` for anything that changes Play state — that both gates it behind
    `GOOGLE_PLAY_ENABLE_WRITES` and sets the `destructiveHint` the host shows the user. If it
    commits an edit, append `commitArguments` and pass `arguments.commitOptions()` through.
 3. Return `try .rendered(text, structured: ToolOutput.X(...))`: readable text plus a `Codable`

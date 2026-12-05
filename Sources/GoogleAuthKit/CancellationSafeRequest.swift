@@ -26,12 +26,15 @@ package enum CancellationSafeRequest {
 
     /// Creates a task with `makeTask`, resumes it, and returns its body and response.
     ///
-    /// The continuation is resumed exactly once, from the task's completion handler, except when
+    /// The continuation is resumed exactly once, from the task's first completion, except when
     /// the awaiting task is already cancelled before any task is created: then no request is sent
-    /// and `URLError(.cancelled)` is thrown. A cancellation that arrives while the request runs
-    /// cancels the `URLSessionTask` off the runtime's lock, and the request then completes with
-    /// `URLError(.cancelled)` (or with its response, if that was already on its way). A
-    /// cancellation after completion does nothing.
+    /// and `URLError(.cancelled)` is thrown. A later completion is dropped: a session whose
+    /// delegate queue runs operations concurrently can report a response and a cancellation for
+    /// the same task. The task is resumed before it is recorded, so a cancellation can never reach
+    /// it before `resume()`; one that arrives while the request runs cancels the `URLSessionTask`
+    /// off the runtime's lock, and the request then completes with `URLError(.cancelled)` (or with
+    /// its response, if that was already on its way). A cancellation after completion does
+    /// nothing.
     ///
     /// - Parameter makeTask: Creates, without resuming, the task for the request, passing the
     ///   given completion handler to `URLSession`. Called at most once.
@@ -45,7 +48,9 @@ package enum CancellationSafeRequest {
                     return
                 }
                 let task = makeTask { data, response, error in
-                    state.finish()
+                    guard state.finish() else {
+                        return
+                    }
                     if let error {
                         continuation.resume(throwing: error)
                     } else if let response {
@@ -54,9 +59,10 @@ package enum CancellationSafeRequest {
                         continuation.resume(throwing: URLError(.badServerResponse))
                     }
                 }
-                let cancelledMeanwhile = !state.attach(task)
+                // Resume first, then record: once recorded, the cancellation handler can take the
+                // task and cancel it, and a task cancelled before it is resumed may never complete.
                 task.resume()
-                if cancelledMeanwhile {
+                if !state.attach(task) {
                     cancel(task)
                 }
             }
@@ -105,8 +111,9 @@ private final class RequestState: Sendable {
         }
     }
 
-    /// Records the task about to be resumed. Returns `false` when the awaiting task was cancelled
-    /// in the meantime, so the caller cancels the task once it is running.
+    /// Records the task, which the caller has already resumed. Returns `false` when the awaiting
+    /// task was cancelled in the meantime, so the caller cancels the task itself. A task that has
+    /// already completed is not recorded, and returns `true`: there is nothing left to cancel.
     func attach(_ task: URLSessionTask) -> Bool {
         phase.withLock { phase in
             switch phase {
@@ -122,8 +129,16 @@ private final class RequestState: Sendable {
     }
 
     /// Marks the request complete, releasing the task so a later cancellation finds nothing.
-    func finish() {
-        phase.withLock { $0 = .finished }
+    ///
+    /// - Returns: `true` for the first completion only. A session whose delegate queue runs
+    ///   operations concurrently can complete a task twice, and only the first may resume the
+    ///   continuation.
+    func finish() -> Bool {
+        phase.withLock { phase in
+            if case .finished = phase { return false }
+            phase = .finished
+            return true
+        }
     }
 
     /// Marks the request cancelled and returns the running task to cancel, if there is one.

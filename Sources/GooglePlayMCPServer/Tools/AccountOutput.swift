@@ -26,6 +26,10 @@ extension ToolOutput {
         var user: GooglePlayUser?
         /// The grant as Google returned it after a grant or update.
         var grant: GooglePlayGrant?
+        /// For a remove or revoke: `deleted` when Google confirmed it, or `notFoundOnRetry` when a
+        /// retry after a transient error answered 404, so the user or grant was either removed by
+        /// the first attempt or never existed.
+        var deleteOutcome: GooglePlayDeleteOutcome?
     }
 
     struct AppSigningWrite: Codable {

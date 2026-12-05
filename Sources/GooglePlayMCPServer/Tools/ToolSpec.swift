@@ -129,9 +129,22 @@ struct ToolArguments: Sendable {
     ///
     /// An explicit argument always wins, so an agent can still reach a second app in a session
     /// configured for the first.
+    ///
+    /// The configured default goes through the same check as an explicit argument; one that fails
+    /// it fails the call, naming the variable.
     func packageName() throws -> String {
         if let explicit = string("packageName") { return try Self.validatedPackageName(explicit) }
-        if let defaultPackageName { return try Self.validatedPackageName(defaultPackageName) }
+        if let defaultPackageName {
+            guard Self.isValidPackageName(defaultPackageName) else {
+                throw GoogleAPIError.invalidConfiguration(
+                    reason: """
+                        GOOGLE_PLAY_PACKAGE_NAME is '\(defaultPackageName)', which is not a valid Android package \
+                        name. Pass packageName, or fix the variable (something like com.example.app).
+                        """
+                )
+            }
+            return defaultPackageName
+        }
         throw GoogleAPIError.invalidConfiguration(
             reason: """
                 Missing required argument 'packageName'. Pass it, or set GOOGLE_PLAY_PACKAGE_NAME in the \
@@ -140,13 +153,21 @@ struct ToolArguments: Sendable {
         )
     }
 
-    /// Whether `value` holds only what an Android application ID can: ASCII letters, digits,
-    /// underscores, and dots.
+    /// Whether `value` has the shape of an Android application ID: at least two segments joined
+    /// by single dots, each starting with an ASCII letter and continuing with ASCII letters,
+    /// digits, or underscores. `com.example.app` passes; `.`, `..`, `com.`, `.com`, `com..app`,
+    /// `1com.example`, and a single segment such as `com` do not.
     static func isValidPackageName(_ value: String) -> Bool {
-        !value.isEmpty
-            && value.unicodeScalars.allSatisfy { scalar in
-                scalar.isASCII && (scalar.properties.isAlphabetic || ("0"..."9").contains(scalar) || scalar == "_" || scalar == ".")
+        let segments = value.split(separator: ".", omittingEmptySubsequences: false)
+        return segments.count >= 2
+            && segments.allSatisfy { segment in
+                guard let first = segment.unicodeScalars.first, isASCIILetter(first) else { return false }
+                return segment.unicodeScalars.allSatisfy { isASCIILetter($0) || ("0"..."9").contains($0) || $0 == "_" }
             }
+    }
+
+    private static func isASCIILetter(_ scalar: Unicode.Scalar) -> Bool {
+        ("a"..."z").contains(scalar) || ("A"..."Z").contains(scalar)
     }
 
     /// `value`, or a failure when it is not a package name.
@@ -192,10 +213,16 @@ struct ToolArguments: Sendable {
     /// An optional integer argument, falling back to `defaultValue`.
     ///
     /// The value is clamped to `1...max`: a host that sends `maxResults: 0` would otherwise get
-    /// an empty list back with no explanation.
-    func int(_ key: String, default defaultValue: Int, max maxValue: Int = 100) -> Int {
-        guard let raw = number(key).map({ Int($0) }) else { return defaultValue }
-        return min(max(raw, 1), maxValue)
+    /// an empty list back with no explanation, and one that sends `1e300` gets `max`. A fraction
+    /// is truncated toward zero first.
+    ///
+    /// - Throws: When the argument is present but is not a finite number, as ``double(_:)`` does.
+    func int(_ key: String, default defaultValue: Int, max maxValue: Int = 100) throws -> Int {
+        guard let value = try double(key) else { return defaultValue }
+        // Compared as a Double before any conversion: Int(_:) traps on a value outside Int's range.
+        if value <= 1 { return 1 }
+        if value >= Double(maxValue) { return maxValue }
+        return Int(value)
     }
 
     /// A required floating-point argument.
@@ -208,13 +235,14 @@ struct ToolArguments: Sendable {
 
     /// An optional floating-point argument.
     ///
-    /// - Throws: When the argument is present but is not a number. Reading an unparseable value
-    ///   as absent is how a malformed `userFraction` once turned a staged rollout into a full
-    ///   release, so a value that was sent must either parse or fail the call.
+    /// - Throws: When the argument is present but is not a finite number. Reading an unparseable
+    ///   value as absent is how a malformed `userFraction` once turned a staged rollout into a full
+    ///   release, so a value that was sent must either parse or fail the call. A string such as
+    ///   `"nan"` or `"inf"` parses as a `Double` but is no JSON number, and is refused too.
     func double(_ key: String) throws -> Double? {
         guard let value = values[key], !value.isNull else { return nil }
         if let text = value.stringValue, text.trimmingCharacters(in: .whitespaces).isEmpty { return nil }
-        guard let parsed = number(key) else {
+        guard let parsed = number(key), parsed.isFinite else {
             throw GoogleAPIError.invalidConfiguration(
                 reason: "Argument '\(key)' must be a number, got \(value). Pass a decimal such as 0.25.")
         }
@@ -324,14 +352,22 @@ struct ToolSpec: Sendable {
     let requiredCapabilities: Set<PlayTools.Capability>
     let handler: Handler
 
-    /// - Parameter requires: Switches the tool needs on top of the write switch every non-read-only
-    ///   tool needs, such as ``PlayTools/Capability/purchaseWrites``.
+    /// - Parameters:
+    ///   - name: The tool name, such as `play_list_apks`.
+    ///   - description: What the tool does, for the model.
+    ///   - arguments: The arguments, from which the JSON Schema is generated.
+    ///   - title: The host-facing name; derived from `name` when `nil`.
+    ///   - isReadOnly: Whether the tool only reads. There is no default, so every tool states it:
+    ///     a write tool that left it out would otherwise be advertised without the write switch.
+    ///   - requires: Switches the tool needs on top of the write switch every non-read-only
+    ///     tool needs, such as ``PlayTools/Capability/purchaseWrites``.
+    ///   - handler: Serves a call.
     init(
         name: String,
         description: String,
         arguments: [ToolArgument] = [],
         title: String? = nil,
-        isReadOnly: Bool = true,
+        isReadOnly: Bool,
         requires: Set<PlayTools.Capability> = [],
         handler: @escaping Handler
     ) {

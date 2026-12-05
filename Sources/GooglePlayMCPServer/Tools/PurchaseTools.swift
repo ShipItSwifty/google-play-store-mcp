@@ -33,7 +33,8 @@ extension PlayTools {
                 .stringArray(
                     "orderIds", "One to \(maxOrdersPerCall) distinct order ids, e.g. [\"GPA.1234-5678-9012-34567\"].",
                     required: true),
-            ]
+            ],
+            isReadOnly: true
         ) { arguments, client in
             let packageName = try arguments.packageName()
             guard let orderIds = try arguments.stringList("orderIds") else {
@@ -68,7 +69,8 @@ extension PlayTools {
                 purchaseTokenArgument,
                 .string("api", "v2 (default) or v1.", allowedValues: ["v2", "v1"]),
                 .string("productId", "For api v1 only: the product id (SKU), e.g. coins_100."),
-            ]
+            ],
+            isReadOnly: true
         ) { arguments, client in
             let packageName = try arguments.packageName()
             let token = try arguments.require("token")
@@ -108,7 +110,8 @@ extension PlayTools {
                 play_manage_subscription_purchase defer needs. Account identifiers and profile fields \
                 are left out.
                 """,
-            arguments: [packageArgument, purchaseTokenArgument]
+            arguments: [packageArgument, purchaseTokenArgument],
+            isReadOnly: true
         ) { arguments, client in
             let packageName = try arguments.packageName()
             let token = try arguments.require("token")
@@ -154,7 +157,8 @@ extension PlayTools {
                     minimum: 1, maximum: GooglePlayClient.voidedPurchasesMaxResults),
                 .string("pageToken", "nextPageToken from a previous call, for the next page. The time window is then ignored."),
                 .integer("startIndex", "Index of the first result, for indexed paging. Not with pageToken.", minimum: 0),
-            ]
+            ],
+            isReadOnly: true
         ) { arguments, client in
             let packageName = try arguments.packageName()
             let query = GooglePlayVoidedPurchasesQuery(
@@ -189,7 +193,8 @@ extension PlayTools {
             arguments: [
                 packageArgument,
                 .string("externalTransactionId", "The id the transaction was reported with, e.g. txn-0001.", required: true),
-            ]
+            ],
+            isReadOnly: true
         ) { arguments, client in
             let packageName = try arguments.packageName()
             let transaction = try await client().getExternalTransaction(

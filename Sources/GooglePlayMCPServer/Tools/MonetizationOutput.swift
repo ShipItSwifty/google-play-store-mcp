@@ -76,5 +76,9 @@ extension ToolOutput {
         var oneTimeProductOffer: GooglePlayOneTimeProductOffer? = nil
         var inAppProduct: GooglePlayInAppProduct? = nil
         var regionalPriceMigrations: [GooglePlayRegionalPriceMigration]? = nil
+        /// For a delete: `deleted` when Google confirmed it, or `notFoundOnRetry` when a retry after a
+        /// transient error answered 404, so the resource was either deleted by the first attempt or
+        /// never existed.
+        var deleteOutcome: GooglePlayDeleteOutcome? = nil
     }
 }

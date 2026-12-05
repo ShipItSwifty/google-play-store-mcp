@@ -88,7 +88,7 @@ Optional:
 
 | Variable | Meaning |
 |---|---|
-| `GOOGLE_PLAY_PACKAGE_NAME` | Package used when a tool call omits `packageName`, so a single-app setup never has to be asked for it. An explicit argument always wins. |
+| `GOOGLE_PLAY_PACKAGE_NAME` | Package used when a tool call omits `packageName`, so a single-app setup never has to be asked for it. An explicit argument always wins. A value that is not a package name such as `com.example.app` is never used: a call that relies on it fails, naming the variable. |
 | `GOOGLE_PLAY_ENABLE_WRITES` | `1` advertises the write tools (see [Tools](tools.md)). |
 | `GOOGLE_PLAY_ENABLE_PURCHASE_WRITES` | `1`, together with `GOOGLE_PLAY_ENABLE_WRITES=1`, also advertises the purchase write tools: refunds, subscription cancellation, revocation, and deferral, acknowledging and consuming purchases, subscriber plan and offer changes, and external transactions. On its own it enables nothing. Neither the installer nor the plugin sets it; add it to the server's `env` by hand. |
 | `GOOGLE_PLAY_ENABLE_ACCOUNT_ADMIN` | `1`, together with `GOOGLE_PLAY_ENABLE_WRITES=1`, also advertises the account administration tools: inviting, changing, and removing developer account users, changing their per-app permissions, and enrolling an app in or rotating a self-hosted Cloud KMS app signing key. These can lock people out of the account or change who can ship an app. On its own it enables nothing, and the purchase switch neither enables nor is needed for it. Neither the installer nor the plugin sets it; add it to the server's `env` by hand. |

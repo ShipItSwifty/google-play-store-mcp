@@ -102,6 +102,30 @@ enum PlayTools {
         return Array(items.sorted { versionCode($0) < versionCode($1) }.suffix(limit))
     }
 
+    /// Runs one delete and returns what Google's answers established: a confirmed deletion, or a
+    /// `404` on a retry that cannot say whether anything was deleted.
+    static func deleteOutcome(_ operation: () async throws -> Void) async throws -> GooglePlayDeleteOutcome {
+        let (_, outcomes) = try await GooglePlayClient.recordingDeleteOutcomes(operation)
+        return outcomes.contains(.notFoundOnRetry) ? .notFoundOnRetry : .deleted
+    }
+
+    /// What a delete tool says it did: `confirmed` when Google confirmed the deletion, and
+    /// otherwise no more than a `404` on a retry shows about `subject`.
+    static func deletionText(_ outcome: GooglePlayDeleteOutcome, confirmed: String, subject: String) -> String {
+        switch outcome {
+        case .deleted: confirmed
+        case .notFoundOnRetry: notFoundOnRetryText(subject)
+        }
+    }
+
+    /// The cautious report for a delete whose retry answered `404`.
+    static func notFoundOnRetryText(_ subject: String) -> String {
+        """
+        \(subject) was not found on a retry after a transient error: it was either deleted by the first \
+        attempt or did not exist. Either way it is not there now.
+        """
+    }
+
     /// Optional in the schema so a configured `GOOGLE_PLAY_PACKAGE_NAME` can stand in for it;
     /// ``ToolArguments/packageName()`` still fails clearly when neither is present.
     static let packageArgument = ToolArgument.string(
@@ -125,7 +149,8 @@ enum PlayTools {
                 throwaway edit, so prefer it over calling play_list_tracks, play_list_bundles, and \
                 play_list_apks separately.
                 """,
-            arguments: [packageArgument, artifactLimitArgument]
+            arguments: [packageArgument, artifactLimitArgument],
+            isReadOnly: true
         ) { arguments, client in
             let packageName = try arguments.packageName()
             let limit = try arguments.optionalInt("limit")
@@ -150,7 +175,8 @@ enum PlayTools {
                 release status, and staged-rollout fraction. This answers "what is live, and to what \
                 percentage of users".
                 """,
-            arguments: [packageArgument]
+            arguments: [packageArgument],
+            isReadOnly: true
         ) { arguments, client in
             let packageName = try arguments.packageName()
             let tracks = try await client().listTracks(packageName: packageName)
@@ -172,7 +198,8 @@ enum PlayTools {
             arguments: [
                 packageArgument,
                 .string("track", "Track name: internal, alpha, beta, or production.", required: true),
-            ]
+            ],
+            isReadOnly: true
         ) { arguments, client in
             let packageName = try arguments.packageName()
             let track = try await client().getTrack(packageName: packageName, track: try arguments.require("track"))
@@ -190,7 +217,8 @@ enum PlayTools {
                 you also need tracks or APKs, call play_release_overview instead, which reads all three \
                 from a single edit.
                 """,
-            arguments: [packageArgument, artifactLimitArgument]
+            arguments: [packageArgument, artifactLimitArgument],
+            isReadOnly: true
         ) { arguments, client in
             let packageName = try arguments.packageName()
             let bundles = newest(
@@ -209,7 +237,8 @@ enum PlayTools {
                 that. Reads from one throwaway edit that is deleted afterwards. When you also need tracks \
                 or bundles, call play_release_overview instead, which reads all three from a single edit.
                 """,
-            arguments: [packageArgument, artifactLimitArgument]
+            arguments: [packageArgument, artifactLimitArgument],
+            isReadOnly: true
         ) { arguments, client in
             let packageName = try arguments.packageName()
             let apks = newest(
@@ -237,7 +266,8 @@ enum PlayTools {
                 .integer("maxStars", "Only reviews rated at most this many stars (1-5).", minimum: 1, maximum: 5),
                 .integer("appVersionCode", "Only reviews left on this app version code.", minimum: 1),
                 .boolean("unrepliedOnly", "Only reviews with no developer reply yet."),
-            ]
+            ],
+            isReadOnly: true
         ) { arguments, client in
             let packageName = try arguments.packageName()
             let filter = try ReviewFilter(
@@ -263,7 +293,8 @@ enum PlayTools {
                 Create a throwaway edit and validate it, reporting whether the app's current state \
                 would pass Play's pre-commit checks. The edit is always deleted, never committed.
                 """,
-            arguments: [packageArgument]
+            arguments: [packageArgument],
+            isReadOnly: true
         ) { arguments, client in
             let packageName = try arguments.packageName()
             let play = try client()
@@ -613,7 +644,9 @@ enum PlayTools {
                     parts.append("no version codes")
                 }
                 if let fraction = release.userFraction {
-                    parts.append("rollout=\(Int((fraction * 100).rounded()))%")
+                    // Int(exactly:) rather than Int(_:), which traps on a value Google sends out of range.
+                    let percent = (fraction * 100).rounded()
+                    parts.append("rollout=\(Int(exactly: percent).map(String.init) ?? "\(percent)")%")
                 }
                 if let name = release.name {
                     parts.append("name='\(name)'")

@@ -83,7 +83,7 @@ public struct GooglePlayOrderLineItem: Codable, Sendable, Equatable {
             kind = "oneTime"
             offerId = oneTime["offerId"]?.stringValue
             purchaseOptionId = oneTime["purchaseOptionId"]?.stringValue
-            quantity = oneTime["quantity"]?.numberValue.map { Int($0) }
+            quantity = oneTime["quantity"]?.integerValue
         } else if json["paidAppDetails"] != nil {
             kind = "paidApp"
         }
@@ -186,8 +186,8 @@ public struct GooglePlayProductPurchaseLineItem: Codable, Sendable, Equatable {
         purchaseOptionId = offer["purchaseOptionId"]?.stringValue
         offerId = offer["offerId"]?.stringValue
         offerTags = (offer["offerTags"]?.arrayValue ?? []).compactMap(\.stringValue)
-        quantity = offer["quantity"]?.numberValue.map { Int($0) }
-        refundableQuantity = offer["refundableQuantity"]?.numberValue.map { Int($0) }
+        quantity = offer["quantity"]?.integerValue
+        refundableQuantity = offer["refundableQuantity"]?.integerValue
         consumptionState = offer["consumptionState"]?.stringValue
         isRental = offer["rentOfferDetails"] != nil
         preorderReleaseTime = offer["preorderOfferDetails"]?["preorderReleaseTime"]?.stringValue
@@ -209,16 +209,16 @@ public struct GooglePlayProductPurchase: GooglePlayJSONResource {
     public var orderId: String? { string("orderId") }
     public var purchaseTimeMillis: String? { string("purchaseTimeMillis") }
     public var regionCode: String? { string("regionCode") }
-    public var quantity: Int? { json["quantity"]?.numberValue.map { Int($0) } }
-    public var refundableQuantity: Int? { json["refundableQuantity"]?.numberValue.map { Int($0) } }
+    public var quantity: Int? { json["quantity"]?.integerValue }
+    public var refundableQuantity: Int? { json["refundableQuantity"]?.integerValue }
     /// 0 purchased, 1 canceled, 2 pending.
-    public var purchaseState: Int? { json["purchaseState"]?.numberValue.map { Int($0) } }
+    public var purchaseState: Int? { json["purchaseState"]?.integerValue }
     /// 0 yet to be consumed, 1 consumed.
-    public var consumptionState: Int? { json["consumptionState"]?.numberValue.map { Int($0) } }
+    public var consumptionState: Int? { json["consumptionState"]?.integerValue }
     /// 0 yet to be acknowledged, 1 acknowledged.
-    public var acknowledgementState: Int? { json["acknowledgementState"]?.numberValue.map { Int($0) } }
+    public var acknowledgementState: Int? { json["acknowledgementState"]?.integerValue }
     /// Set only outside the standard billing flow: 0 test, 1 promo, 2 rewarded.
-    public var purchaseType: Int? { json["purchaseType"]?.numberValue.map { Int($0) } }
+    public var purchaseType: Int? { json["purchaseType"]?.integerValue }
 
     /// ``purchaseState`` as a word.
     public var purchaseStateName: String? { purchaseState.map { Self.name($0, ["purchased", "canceled", "pending"]) } }
@@ -436,12 +436,12 @@ public struct GooglePlayVoidedPurchase: GooglePlayJSONResource {
     public var purchaseTimeMillis: String? { string("purchaseTimeMillis") }
     public var voidedTimeMillis: String? { string("voidedTimeMillis") }
     /// 0 user, 1 developer, 2 Google.
-    public var voidedSource: Int? { json["voidedSource"]?.numberValue.map { Int($0) } }
+    public var voidedSource: Int? { json["voidedSource"]?.integerValue }
     /// 0 other, 1 remorse, 2 not received, 3 defective, 4 accidental purchase, 5 fraud,
     /// 6 friendly fraud, 7 chargeback, 8 unacknowledged purchase.
-    public var voidedReason: Int? { json["voidedReason"]?.numberValue.map { Int($0) } }
+    public var voidedReason: Int? { json["voidedReason"]?.integerValue }
     /// For a quantity-based partial refund, how many items were refunded.
-    public var voidedQuantity: Int? { json["voidedQuantity"]?.numberValue.map { Int($0) } }
+    public var voidedQuantity: Int? { json["voidedQuantity"]?.integerValue }
 
     /// ``voidedSource`` as a word.
     public var voidedSourceName: String? { voidedSource.map { Self.name($0, Self.sources) } }
