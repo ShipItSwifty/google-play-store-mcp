@@ -153,6 +153,20 @@ struct GooglePlayMCP {
             GOOGLE_PLAY_ENABLE_PURCHASE_WRITES. If the user asks for a refund or cancellation, say so rather \
             than looking for a workaround.
             """
+        let accountAdmin =
+            writesEnabled && capabilities.contains(.accountAdmin)
+            ? """
+            Account administration is ENABLED and decides who can reach the Play Console and ship: \
+            play_manage_user (invite, change, remove users), play_manage_user_grant (per-app permissions), and \
+            play_manage_app_signing (self-hosted Cloud KMS signing keys only) apply at once, with no undo. Act only \
+            when the user explicitly asks and names the person or app; read play_list_users first, pass confirm \
+            only after the user agrees to that exact change, and never remove or demote the service account this \
+            server runs as.
+            """
+            : """
+            User, permission, and app signing changes are disabled; they need both GOOGLE_PLAY_ENABLE_WRITES and \
+            GOOGLE_PLAY_ENABLE_ACCOUNT_ADMIN. If the user asks for one, say so rather than looking for a workaround.
+            """
         let writes =
             writesEnabled
             ? """
@@ -217,10 +231,14 @@ struct GooglePlayMCP {
             play_get_subscription_purchase (by purchase token), play_list_voided_purchases (refunds and \
             chargebacks, at most 30 days back), and play_get_external_transaction. They return customer \
             purchase data: look up only the orders or purchases the user names.
+            Account users: play_list_users lists who has access to a developer account (the id after \
+            /developers/ in a Play Console URL) with account-wide and per-app permissions; it returns the \
+            team's email addresses.
             play_api_get is a raw GET for reads no typed tool covers; prefer the typed tools.
             Data safety is write-only in the Play API; it cannot be read back or verified here.
             \(writes)
             \(purchaseWrites)
+            \(accountAdmin)
             """
     }
 
@@ -229,9 +247,9 @@ struct GooglePlayMCP {
         (tracks, staged rollouts, uploaded bundles and APKs, generated and system APKs,
         deobfuscation and expansion files, internal app sharing, app recovery, device tier
         configs, user reviews, store listings and images, app details, track testers and countries, subscriptions, one-time
-        products, offers, regional pricing, orders, purchases, voided purchases, and
-        external transactions) and the Play Developer Reporting API (Android vitals:
-        crash and ANR rates, error clusters).
+        products, offers, regional pricing, orders, purchases, voided purchases,
+        external transactions, and developer account users and permissions) and the Play
+        Developer Reporting API (Android vitals: crash and ANR rates, error clusters).
 
         USAGE:
           google-play-store-mcp             Start the MCP server on stdio (default).
@@ -257,6 +275,12 @@ struct GooglePlayMCP {
         orders, revoke, cancel, or defer subscriptions, acknowledge or consume purchases,
         change subscribers' plans and offers, report external transactions). Neither
         switch alone enables them.
+
+        Optional: GOOGLE_PLAY_ENABLE_ACCOUNT_ADMIN=1, together with
+        GOOGLE_PLAY_ENABLE_WRITES=1, also advertises the account administration tools
+        (invite, change, or remove developer account users, change their per-app
+        permissions, enroll an app or rotate its key with a self-hosted Cloud KMS
+        signing key). Neither switch alone enables them.
         """
 }
 

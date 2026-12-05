@@ -62,8 +62,13 @@ struct ToolArgument: Sendable {
             minimum: minimum.map { Double($0) }, maximum: maximum.map { Double($0) })
     }
 
-    static func stringArray(_ name: String, _ description: String, required: Bool = false) -> ToolArgument {
-        ToolArgument(name: name, kind: .stringArray, description: description, isRequired: required)
+    /// - Parameter allowedValues: The only values each item may take, advertised as the items'
+    ///   `enum`.
+    static func stringArray(
+        _ name: String, _ description: String, required: Bool = false, allowedValues: [String]? = nil
+    ) -> ToolArgument {
+        ToolArgument(
+            name: name, kind: .stringArray, description: description, isRequired: required, allowedValues: allowedValues)
     }
 
     static func number(
@@ -83,12 +88,16 @@ struct ToolArgument: Sendable {
         var property: [String: Value] = ["description": .string(description)]
         if kind == .stringArray {
             property["type"] = .string("array")
-            property["items"] = .object(["type": .string("string")])
+            var items: [String: Value] = ["type": .string("string")]
+            if let allowedValues {
+                items["enum"] = .array(allowedValues.map { Value.string($0) })
+            }
+            property["items"] = .object(items)
         } else {
             property["type"] = .string(kind.rawValue)
-        }
-        if let allowedValues {
-            property["enum"] = .array(allowedValues.map { Value.string($0) })
+            if let allowedValues {
+                property["enum"] = .array(allowedValues.map { Value.string($0) })
+            }
         }
         let bounds: [(String, Double?)] = [
             ("minimum", minimum), ("maximum", maximum),

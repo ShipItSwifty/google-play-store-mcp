@@ -270,7 +270,7 @@ struct PurchaseToolGateTests {
         for tool in Self.readTools {
             #expect(names.contains(tool), "\(tool) with \(capabilities)")
         }
-        let ordinaryWrites = PlayTools.writeSpecs.filter { !$0.requiredCapabilities.contains(.purchaseWrites) }
+        let ordinaryWrites = PlayTools.writeSpecs.filter { $0.requiredCapabilities == [.writes] }
         for spec in ordinaryWrites {
             #expect(names.contains(spec.name) == capabilities.contains(.writes), "\(spec.name) with \(capabilities)")
         }

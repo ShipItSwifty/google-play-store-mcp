@@ -18,8 +18,9 @@ CREDENTIAL_VARIABLES = (
 def smoke(binary, legacy):
     environment = dict(os.environ)
     environment["GOOGLE_PLAY_ENABLE_WRITES"] = "false"
-    # The purchase switch alone must not open anything: it only adds to the write switch.
+    # The purchase and account switches alone must not open anything: they only add to the write switch.
     environment["GOOGLE_PLAY_ENABLE_PURCHASE_WRITES"] = "1"
+    environment["GOOGLE_PLAY_ENABLE_ACCOUNT_ADMIN"] = "1"
     for key in CREDENTIAL_VARIABLES:
         environment.pop(key, None)
     process = subprocess.Popen(
@@ -79,6 +80,8 @@ def smoke(binary, legacy):
         assert "play_api_get" in names, names
         assert "play_get_orders" in names, names
         assert "play_manage_order" not in names, names
+        assert "play_list_users" in names, names
+        assert "play_manage_user" not in names, names
         assert all(tool["title"] and tool["annotations"]["readOnlyHint"] for tool in tools["tools"])
         if not legacy:
             assert tools["ttlMs"] == 0 and tools["cacheScope"] == "private"
@@ -91,6 +94,12 @@ def smoke(binary, legacy):
         assert refused["isError"] is True, refused
         assert "GOOGLE_PLAY_ENABLE_WRITES" in refused["content"][0]["text"], refused
         assert "GPA.1234-5678-9012-34567" not in refused["content"][0]["text"], refused
+        remove = {"developerId": "1234567890123456789", "action": "remove", "email": "user@example.com", "confirm": True}
+        refused = call("tools/call", {"name": "play_manage_user", "arguments": remove})
+        assert refused["isError"] is True, refused
+        assert "GOOGLE_PLAY_ENABLE_WRITES" in refused["content"][0]["text"], refused
+        assert "GOOGLE_PLAY_ENABLE_ACCOUNT_ADMIN" not in refused["content"][0]["text"], refused
+        assert "user@example.com" not in refused["content"][0]["text"], refused
         # Closing stdin must end the process, so the server exits with its host.
         process.stdin.close()
         assert process.wait(timeout=10) == 0

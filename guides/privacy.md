@@ -42,6 +42,11 @@ no telemetry, analytics, or crash reporting. We cannot see your credentials, app
   up, so the agent can follow up; other purchases' tokens are shortened. Purchase tokens, order
   ids, and external transaction ids are never written to logs, and error messages show only a
   short prefix of them.
+- **Developer account users.** `play_list_users` reads who has access to a developer account:
+  the email addresses of your team members and service accounts, their access state and expiry,
+  and their account-wide and per-app permissions. These addresses are returned to the Claude
+  session that asked; they are never written to logs, and error messages show only the first
+  character and the domain (`u…@example.com`).
 - **Raw reads.** The `play_api_get` tool performs a single read the agent chooses on either API.
   Some of those reads (orders, purchases, voided purchases) return customer purchase data; the
   tool only reads, and only when the agent calls it.
@@ -74,6 +79,13 @@ no telemetry, analytics, or crash reporting. We cannot see your credentials, app
   target offers at a subscriber, and report or refund external transactions. These take effect
   immediately and cannot be undone. Each call acts on one order or purchase and also needs a
   per-call confirmation argument.
+- **Account administration.** A third switch, `GOOGLE_PLAY_ENABLE_ACCOUNT_ADMIN`, is off by
+  default and is never set by the plugin; only with it *and* the write switch on can the server
+  invite users to a developer account by email address (Google sends them an invitation), change
+  or remove their account-wide and per-app permissions and access expiry, enroll an app in Play
+  App Signing with a self-hosted Cloud KMS key, or rotate that key. For signing it reads the PEM
+  certificate and signing lineage files you name from the local disk and sends them to Google.
+  These take effect immediately, and each call needs a per-call confirmation argument.
 - **Optional federated sign-in.** If you configure GitHub Actions Workload Identity Federation,
   it also contacts GitHub's OIDC endpoint and Google's STS and IAM Credentials endpoints.
 - **Storage.** It creates no database and does not persist Play data or credentials, apart from an

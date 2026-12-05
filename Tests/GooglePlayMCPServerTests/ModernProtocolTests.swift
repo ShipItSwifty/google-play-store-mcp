@@ -245,6 +245,40 @@ struct ModernProtocolTests {
         }
     }
 
+    @Test(
+        "The account administration gate holds on the wire, independent of the purchase switch",
+        arguments: [
+            ([], false), ([.writes], false), ([.accountAdmin], false), ([.writes, .purchaseWrites], false),
+            ([.writes, .accountAdmin], true), ([.writes, .purchaseWrites, .accountAdmin], true),
+        ] as [(Set<PlayTools.Capability>, Bool)])
+    func accountAdminGate(capabilities: Set<PlayTools.Capability>, open: Bool) async throws {
+        try await withWireServer(capabilities: capabilities) { wire, _ in
+            let list = try await wire.call("tools/list")
+            let names = list["result"]?.objectValue?["tools"]?.arrayValue?.compactMap { $0.objectValue?["name"]?.stringValue }
+            #expect(names?.contains("play_manage_user") == open)
+            #expect(names?.contains("play_manage_app_signing") == open)
+            #expect(names?.contains("play_list_users") == true)
+
+            let response = try await wire.call(
+                "tools/call",
+                params: [
+                    "name": .string("play_manage_user"),
+                    "arguments": .object([
+                        "developerId": .string("1234567890123456789"), "action": .string("remove"),
+                        "email": .string("user@example.com"),
+                    ]),
+                ])
+            let result = try #require(response["result"]?.objectValue)
+            #expect(result["isError"] == .bool(true))
+            let text = try #require(result["content"]?.arrayValue?.first?.objectValue?["text"]?.stringValue)
+            #expect(text.contains("GOOGLE_PLAY_ENABLE_WRITES") == !capabilities.contains(.writes))
+            #expect(text.contains("GOOGLE_PLAY_ENABLE_ACCOUNT_ADMIN") == !capabilities.contains(.accountAdmin))
+            #expect(!text.contains("GOOGLE_PLAY_ENABLE_PURCHASE_WRITES"))
+            // With both switches on the call reaches the tool, which still refuses without confirm.
+            #expect(text.contains("Pass confirm: true") == open)
+        }
+    }
+
     @Test("Unsupported versions return structured protocol errors")
     func versionMismatch() async throws {
         try await withWireServer { wire, _ in

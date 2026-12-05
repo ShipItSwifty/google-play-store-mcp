@@ -7,7 +7,11 @@ an agent exploring release state should not be one malformed argument away from 
 production rollout. The purchase write tools (refunds, cancellations, revocations, deferrals,
 acknowledgements, plan changes, external transactions) also need
 `GOOGLE_PLAY_ENABLE_PURCHASE_WRITES=1`; with only one of the two switches on they are neither
-advertised nor served. See [Purchases and orders](#purchases-and-orders).
+advertised nor served. See [Purchases and orders](#purchases-and-orders). The account
+administration write tools (developer account users, their per-app permissions, and self-hosted
+Cloud KMS app signing keys) need `GOOGLE_PLAY_ENABLE_WRITES=1` and
+`GOOGLE_PLAY_ENABLE_ACCOUNT_ADMIN=1` in the same way. See
+[Account administration](#account-administration).
 
 "Kind" is whether it reads or changes Play state. "Live-verified" is how far it has been
 exercised against a real Play Console account (see [Verification status](#verification-status)).
@@ -17,7 +21,8 @@ On connect, the server also sends the host a short set of **instructions**: star
 store presence tool answers what, which product catalog tool answers what, which release artifact
 tool answers what, use `play_api_get` only
 when no typed tool fits, the Data safety limitation, the purchase read tools (and to look up only the orders or
-purchases the user names), and whether writes and purchase writes are enabled (including that
+purchases the user names), `play_list_users` for a developer account's users, and whether writes,
+purchase writes, and account administration are enabled (including that
 catalog writes are not edit-scoped, and which artifact writes reach users at once). Most hosts fold these into the agent's context, so the agent does not have to learn
 them by failing a call.
 
@@ -60,6 +65,7 @@ values without parsing it.
 | `play_list_app_recoveries` | read | mocked only | App recovery actions for one version code: status, targeting, and recovered device counts |
 | `play_list_device_tier_configs` | read | mocked only | Device tier configs (device groups, tier levels, country sets), a page at a time, or one by `deviceTierConfigId` |
 | `play_list_system_apk_variants` | read | mocked only | System APK variants created for one bundle version (ABIs, density, locales, options), or one by `variantId` |
+| `play_list_users` | read | mocked only | A developer account's users (email, access state, expiry), their account-wide permissions, and their permissions on each app; pages with `pageToken` |
 | `play_api_get` | read | mocked only | Any single `GET` on either API, Google's JSON verbatim, for reads no typed tool covers |
 | `play_update_rollout` | write | encoding only | Change the staged-rollout fraction |
 | `play_halt_rollout` | write | encoding only | Halt an in-progress rollout, keeping its fraction |
@@ -96,11 +102,15 @@ values without parsing it.
 | `play_manage_subscription_purchase` | purchase write | mocked only | Cancel, revoke (with refund), defer, or acknowledge a subscription purchase |
 | `play_manage_subscriber_plan` | purchase write | mocked only | Schedule or cancel a plan transition, or target or withdraw an offer, for one subscriber |
 | `play_manage_external_transaction` | purchase write | mocked only | Report an external transaction, or record its full or partial refund |
+| `play_manage_user` | account admin write | mocked only | Invite a user to the developer account, change their account-wide permissions or expiry, or remove them (`confirm`) |
+| `play_manage_user_grant` | account admin write | mocked only | Give, change, or remove a user's permissions on one app (`confirm`) |
+| `play_manage_app_signing` | account admin write | mocked only | Enroll an app in Play App Signing with a self-hosted Cloud KMS key, or rotate such a key (`confirm`; not for Google-managed signing) |
 
 ### Changes already in review
 
 Every write that commits an edit (all of the above except `play_reply_to_review`,
-`play_upload_data_safety_labels`, and the `play_manage_*` product catalog and purchase tools) takes
+`play_upload_data_safety_labels`, the `play_manage_*` product catalog, purchase, and account
+administration tools, and the other tools that are not edit-scoped) takes
 two optional arguments:
 
 - `changesInReviewBehavior`: Play's own default **cancels changes already in review** and
@@ -122,6 +132,8 @@ requests; they only read, but no `POST` is retried, so a transient failure there
 rather than repeated. The same holds for the product catalog's read-only `POST`s
 (`pricing:convertRegionPrices` and the offer `batchGet`s): a transient failure is reported, not
 repeated. Every purchase, order, and external transaction write is a `POST` and is never retried.
+Account administration follows the same rule: inviting a user, granting, patching, and app
+signing are `POST` or `PATCH` and never retried; removing a user or a grant is a `DELETE` and is.
 
 ### Android vitals
 
@@ -171,8 +183,10 @@ a *real* staged rollout is still unproven — it needs an app with a live rollou
 `play_resume_rollout`, `play_complete_rollout`, `play_reply_to_review`,
 `play_upload_data_safety_labels`, every release artifact and device tooling tool, every store presence tool (listings, images, app details,
 testers, country availability), every product catalog tool (subscriptions, base plans, offers,
-one-time products, purchase options, in-app products, price conversion), and every purchase,
-order, voided purchase, and external transaction tool are proven only against mocked HTTP; the catalog tools' request shapes follow Google's published discovery document. So are every vitals tool and
+one-time products, purchase options, in-app products, price conversion), every purchase,
+order, voided purchase, and external transaction tool, and every account administration tool
+(`play_list_users`, `play_manage_user`, `play_manage_user_grant`, `play_manage_app_signing`) are
+proven only against mocked HTTP; the catalog tools' request shapes follow Google's published discovery document. So are every vitals tool and
 `play_api_get`: their request shapes follow Google's published Reporting API discovery document,
 and the live suite has a read-only vitals check, but none has yet been run against a real
 account. The rollout and promotion
@@ -204,28 +218,7 @@ Play review like any other commit.
 - Identifiers placed in request paths (languages, image types and ids, tracks, edit and review
   ids) are percent-encoded as one path segment, and `.`/`..` are refused.
 
-#### Coverage of Google's methods
-
-| Google method | Tool |
-|---|---|
-| `edits.listings.list` | `play_store_listing_overview`; also read by `play_update_listings` and `play_delete_listings` (`allLanguages`) |
-| `edits.listings.get` | `play_store_listing_overview` with `language` |
-| `edits.listings.patch` | `play_update_listings`, for a language that has a listing |
-| `edits.listings.update` | `play_update_listings`, for a language that has none |
-| `edits.listings.delete` | `play_delete_listings` with `languages` |
-| `edits.listings.deleteall` | `play_delete_listings` with `allLanguages` and `confirmDeleteAll` |
-| `edits.images.list` | `play_list_images`, `play_store_listing_overview` |
-| `edits.images.upload` | `play_upload_images` (simple media upload; `aiGeneratedState` supported) |
-| `edits.images.delete` | `play_delete_images` with `imageIds` |
-| `edits.images.deleteall` | `play_delete_images` with `allImages` and `confirmDeleteAll`; `play_upload_images` with `replaceExisting` |
-| `edits.details.get` | `play_store_listing_overview` |
-| `edits.details.patch` | `play_update_app_details` |
-| `edits.details.update` | Library only (`updateAppDetails`). Not a tool: a full replace can clear fields the call leaves out, and patching every field does the same job safely. |
-| `edits.testers.get` | `play_get_track_audience` |
-| `edits.testers.update` | `play_set_track_testers` |
-| `edits.testers.patch` | Library only (`patchTesters`). `Testers` has one field, so a patch and a replace are the same request; the tool uses the retryable `PUT`. |
-| `edits.countryavailability.get` | `play_get_track_audience` |
-| `applications.dataSafety` | `play_upload_data_safety_labels` |
+Each Google method in this area is mapped to its tool in [API coverage](#api-coverage).
 
 ### Product catalog
 
@@ -260,61 +253,7 @@ write.
   [one-time products, July 2025](https://android-developers.googleblog.com/2025/07/new-tools-to-help-drive-success-for-one-time-products.html)).
   Its `maxResults` and `startIndex` are deprecated and ignored; the tool pages with `pageToken`.
 
-#### Coverage of Google's methods
-
-| Google method | Tool |
-|---|---|
-| `monetization.convertRegionPrices` | `play_convert_region_prices` |
-| `monetization.subscriptions.list` | `play_list_subscriptions` |
-| `monetization.subscriptions.get` | `play_list_subscriptions` with one `productIds` entry |
-| `monetization.subscriptions.batchGet` | `play_list_subscriptions` with several `productIds` |
-| `monetization.subscriptions.create` | `play_manage_subscription` `create` |
-| `monetization.subscriptions.patch` | `play_manage_subscription` `update` |
-| `monetization.subscriptions.delete` | `play_manage_subscription` `delete` with `confirmDelete` |
-| `monetization.subscriptions.archive` | Not exposed. Deprecated in the discovery document: "subscription archiving is not supported." |
-| `monetization.subscriptions.batchUpdate` | Not exposed; `play_manage_subscription` `update` covers each subscription. |
-| `monetization.subscriptions.basePlans.activate` | `play_manage_base_plan` `activate` |
-| `monetization.subscriptions.basePlans.deactivate` | `play_manage_base_plan` `deactivate` |
-| `monetization.subscriptions.basePlans.delete` | `play_manage_base_plan` `delete` with `confirmDelete` |
-| `monetization.subscriptions.basePlans.migratePrices` | `play_manage_base_plan` `migratePrices` with `confirmPriceMigration` |
-| `monetization.subscriptions.basePlans.batchMigratePrices` | Not exposed; `migratePrices` covers each base plan. |
-| `monetization.subscriptions.basePlans.batchUpdateStates` | Not exposed; `activate` and `deactivate` cover each base plan. |
-| `monetization.subscriptions.basePlans.offers.list` | `play_list_subscription_offers`; also `play_list_subscriptions` offer counts |
-| `monetization.subscriptions.basePlans.offers.get` | `play_list_subscription_offers` with one `offerIds` entry |
-| `monetization.subscriptions.basePlans.offers.batchGet` | `play_list_subscription_offers` with several `offerIds` |
-| `monetization.subscriptions.basePlans.offers.create` | `play_manage_subscription_offer` `create` |
-| `monetization.subscriptions.basePlans.offers.patch` | `play_manage_subscription_offer` `update` |
-| `monetization.subscriptions.basePlans.offers.delete` | `play_manage_subscription_offer` `delete` with `confirmDelete` |
-| `monetization.subscriptions.basePlans.offers.activate` | `play_manage_subscription_offer` `activate` |
-| `monetization.subscriptions.basePlans.offers.deactivate` | `play_manage_subscription_offer` `deactivate` |
-| `monetization.subscriptions.basePlans.offers.batchUpdate` | Not exposed; `update` covers each offer. |
-| `monetization.subscriptions.basePlans.offers.batchUpdateStates` | Not exposed; `activate` and `deactivate` cover each offer. |
-| `monetization.onetimeproducts.list` | `play_list_one_time_products` |
-| `monetization.onetimeproducts.get` | `play_list_one_time_products` with one `productIds` entry |
-| `monetization.onetimeproducts.batchGet` | `play_list_one_time_products` with several `productIds` |
-| `monetization.onetimeproducts.patch` | `play_manage_one_time_product` `update` (`allowMissing` creates) |
-| `monetization.onetimeproducts.delete` | `play_manage_one_time_product` `delete` with `confirmDelete` |
-| `monetization.onetimeproducts.batchUpdate` | Not exposed; `update` covers each product. |
-| `monetization.onetimeproducts.batchDelete` | Not exposed; `delete` covers each product. |
-| `monetization.onetimeproducts.purchaseOptions.batchUpdateStates` | `play_manage_purchase_options` `activate` or `deactivate` (one request for every option given) |
-| `monetization.onetimeproducts.purchaseOptions.batchDelete` | `play_manage_purchase_options` `delete` with `confirmDelete`; one request per option, since Google requires each request in a batch to name a different product |
-| `monetization.onetimeproducts.purchaseOptions.offers.list` | `play_list_one_time_product_offers` |
-| `monetization.onetimeproducts.purchaseOptions.offers.batchGet` | `play_list_one_time_product_offers` with `offerIds` (Google has no single-offer get) |
-| `monetization.onetimeproducts.purchaseOptions.offers.batchUpdate` | `play_manage_one_time_product_offer` `update` (one offer per call; `allowMissing` creates) |
-| `monetization.onetimeproducts.purchaseOptions.offers.activate` | `play_manage_one_time_product_offer` `activate` |
-| `monetization.onetimeproducts.purchaseOptions.offers.deactivate` | `play_manage_one_time_product_offer` `deactivate` |
-| `monetization.onetimeproducts.purchaseOptions.offers.cancel` | `play_manage_one_time_product_offer` `cancel` with `confirmCancel` |
-| `monetization.onetimeproducts.purchaseOptions.offers.batchDelete` | `play_manage_one_time_product_offer` `delete` with `confirmDelete` |
-| `monetization.onetimeproducts.purchaseOptions.offers.batchUpdateStates` | Not exposed; `activate`, `deactivate`, and `cancel` cover each offer. |
-| `inappproducts.list` | `play_list_in_app_products` |
-| `inappproducts.get` | `play_list_in_app_products` with one `skus` entry |
-| `inappproducts.batchGet` | `play_list_in_app_products` with several `skus` |
-| `inappproducts.insert` | `play_manage_in_app_product` `insert` |
-| `inappproducts.patch` | `play_manage_in_app_product` `patch` |
-| `inappproducts.update` | `play_manage_in_app_product` `update` (`allowMissing` creates) |
-| `inappproducts.delete` | `play_manage_in_app_product` `delete` with `confirmDelete` |
-| `inappproducts.batchUpdate` | Not exposed; `update` covers each product. |
-| `inappproducts.batchDelete` | Not exposed; `delete` covers each product. |
+Each Google method in this area is mapped to its tool in [API coverage](#api-coverage).
 
 Purchases, orders, and refunds are not part of the catalog tools; see the next section.
 
@@ -356,36 +295,7 @@ Purchases, orders, and refunds are not part of the catalog tools; see the next s
 - Track names, download ids, device tier config ids, and app recovery ids are percent-encoded as
   one path segment; `.` and `..` are refused, and so is `:` in download, config, and recovery ids.
 
-#### Coverage of Google's methods
-
-| Google method | Tool |
-|---|---|
-| `edits.tracks.create` | `play_create_track` |
-| `edits.tracks.patch` | Library only (`patchTrack`). The rollout, promotion, and upload tools replace the track with the retryable `PUT` (`edits.tracks.update`), which has the same body. |
-| `edits.apks.upload` | `play_upload_and_release` with an `.apk` |
-| `edits.apks.addexternallyhosted` | `play_add_externally_hosted_apk` |
-| `edits.deobfuscationfiles.upload` | `play_upload_deobfuscation_file` |
-| `edits.expansionfiles.get` | `play_get_expansion_files` |
-| `edits.expansionfiles.update` | `play_manage_expansion_file` `reference` |
-| `edits.expansionfiles.patch` | Library only (`patchExpansionFile`). `ExpansionFile` has two fields and only `referencesVersion` is settable, so a patch and a replace are the same request; the tool uses the retryable `PUT`. |
-| `edits.expansionfiles.upload` | `play_manage_expansion_file` `upload` |
-| `internalappsharingartifacts.uploadapk` | `play_upload_internal_sharing_artifact` with an `.apk` |
-| `internalappsharingartifacts.uploadbundle` | `play_upload_internal_sharing_artifact` with an `.aab` |
-| `generatedapks.list` | `play_list_generated_apks` |
-| `generatedapks.download` | `play_download_apk` `source: generated` |
-| `applications.tracks.releases.list` | `play_list_track_releases` |
-| `apprecovery.list` | `play_list_app_recoveries` |
-| `apprecovery.create` | `play_manage_app_recovery` `create` |
-| `apprecovery.deploy` | `play_manage_app_recovery` `deploy` with `confirm` |
-| `apprecovery.cancel` | `play_manage_app_recovery` `cancel` with `confirm` |
-| `apprecovery.addTargeting` | `play_manage_app_recovery` `addTargeting` with `confirm` |
-| `applications.deviceTierConfigs.list` | `play_list_device_tier_configs` |
-| `applications.deviceTierConfigs.get` | `play_list_device_tier_configs` with `deviceTierConfigId` |
-| `applications.deviceTierConfigs.create` | `play_create_device_tier_config` |
-| `systemapks.variants.list` | `play_list_system_apk_variants` |
-| `systemapks.variants.get` | `play_list_system_apk_variants` with `variantId` |
-| `systemapks.variants.create` | `play_create_system_apk_variant` |
-| `systemapks.variants.download` | `play_download_apk` `source: systemApk` |
+Each Google method in this area is mapped to its tool in [API coverage](#api-coverage).
 
 ### Purchases and orders
 
@@ -421,33 +331,46 @@ customers' purchase data and money are involved:
 - `play_manage_subscription_purchase` `defer` takes `deferDays` (sent as Google's duration in
   seconds) and requires the subscription's `etag` from `play_get_subscription_purchase`.
 
-#### Coverage of Google's methods
+Each Google method in this area is mapped to its tool in [API coverage](#api-coverage).
 
-| Google method | Tool |
-|---|---|
-| `orders.get` | `play_get_orders` with one id |
-| `orders.batchget` | `play_get_orders` with several ids (at most 100 per call; Google allows 1,000) |
-| `orders.refund` | `play_manage_order` `refund` (`revoke` optional) |
-| `orders.reviewrefund` | `play_manage_order` `reviewRefund` with `body` |
-| `purchases.productsv2.getproductpurchasev2` | `play_get_product_purchase` (default, `api: v2`) |
-| `purchases.products.get` | `play_get_product_purchase` with `api: v1` and `productId`; only it reports promo-code and rewarded purchases (`purchaseType`) |
-| `purchases.products.acknowledge` | `play_manage_product_purchase` `acknowledge` |
-| `purchases.products.consume` | `play_manage_product_purchase` `consume` |
-| `purchases.subscriptionsv2.get` | `play_get_subscription_purchase` |
-| `purchases.subscriptionsv2.cancel` | `play_manage_subscription_purchase` `cancel` |
-| `purchases.subscriptionsv2.revoke` | `play_manage_subscription_purchase` `revoke` |
-| `purchases.subscriptionsv2.defer` | `play_manage_subscription_purchase` `defer` |
-| `purchases.subscriptionsv2.activateoffertargeting` | `play_manage_subscriber_plan` `activateOfferTargeting` |
-| `purchases.subscriptionsv2.deactivateoffertargeting` | `play_manage_subscriber_plan` `deactivateOfferTargeting` |
-| `purchases.subscriptionsv2.scheduleplantransition` | `play_manage_subscriber_plan` `schedulePlanTransition` |
-| `purchases.subscriptionsv2.cancelplantransition` | `play_manage_subscriber_plan` `cancelPlanTransition` |
-| `purchases.subscriptions.acknowledge` | `play_manage_subscription_purchase` `acknowledge` (the only acknowledgement method for subscriptions) |
-| `purchases.subscriptions.cancel` | Library only (`cancelLegacySubscriptionPurchase`). Deprecated in favour of `subscriptionsv2.cancel`, which the tool uses. |
-| `purchases.subscriptions.defer` | Library only (`deferLegacySubscriptionPurchase`). Deprecated in favour of `subscriptionsv2.defer`, which the tool uses. |
-| `purchases.voidedpurchases.list` | `play_list_voided_purchases` |
-| `externaltransactions.getexternaltransaction` | `play_get_external_transaction` |
-| `externaltransactions.createexternaltransaction` | `play_manage_external_transaction` `create` |
-| `externaltransactions.refundexternaltransaction` | `play_manage_external_transaction` `refund` |
+### Account administration
+
+Users and permission grants belong to the developer account, not to one app, and are addressed by
+the developer account id (the number after `/developers/` in a Play Console URL; digits only) and
+the user's email address. None of it is edit-scoped: a change applies when Google accepts it.
+
+- **Two switches.** `play_manage_user`, `play_manage_user_grant`, and `play_manage_app_signing`
+  need `GOOGLE_PLAY_ENABLE_WRITES=1` *and* `GOOGLE_PLAY_ENABLE_ACCOUNT_ADMIN=1`. With either off
+  they are neither advertised nor served, and a call is refused naming the variable that is off,
+  before any request. The purchase switch has no effect on them. The plugin's settings never set
+  `GOOGLE_PLAY_ENABLE_ACCOUNT_ADMIN`. `play_list_users` is a read and needs no switch.
+- **Confirmation.** Every call also needs `confirm: true`. The refusal names the email address or
+  app and the exact change (for example the full new permission list, and a warning when it
+  includes admin: `CAN_MANAGE_PERMISSIONS_GLOBAL` or, on one app, `CAN_MANAGE_PERMISSIONS`).
+- **Permissions** are Google's enum values, checked before any request. Deprecated values
+  (`CAN_SEE_ALL_APPS`, `CAN_CHANGE_MANAGED_PLAY_SETTING_GLOBAL`, `CAN_ACCESS_APP`) and the
+  `…_UNSPECIFIED` values are refused. `update` replaces the whole list;
+  `clearDeveloperAccountPermissions` empties the account-wide list and leaves app grants alone.
+  `expirationTime` must be an RFC 3339 time in the future; `removeExpiration` clears it.
+- **Partial users.** Google marks a user `partial` when the service account cannot see or manage
+  all of their permissions, or when they own the account; such a user cannot be fully managed
+  through the API. Removing or demoting the service account the server runs as, or the last
+  admin, can lock everyone out of these tools.
+- **App signing** (`appsigning.enrollApp`, `appsigning.rotateAppSigningKey`) is only for apps whose
+  signing key stays in the developer's own Google Cloud KMS. Google's warning applies: standard
+  Play App Signing enrollment with Google-generated or Google-managed keys cannot be done through
+  the API, and apps on Google-managed signing rotate their key in the Play Console. The key version
+  (`projects/…/locations/…/keyRings/…/cryptoKeys/…/cryptoKeyVersions/…`) must already grant Google
+  Play's service account Decrypt and Sign. Certificates are read from local PEM files (at most
+  65,536 bytes, with a `BEGIN CERTIFICATE` block) and the rotation lineage from the file
+  `apksigner rotate` writes (at most 1,048,576 bytes); both are sent base64-encoded. Neither an
+  enrollment nor a rotation can be undone through this server.
+- **Personal data.** `play_list_users` returns the email addresses of everyone with access to the
+  account. Email addresses are never logged (the path segment after `users/` is replaced) and an
+  error from Google names one only as `u…@example.com`, even when Google's message repeats it.
+- Developer account ids and app package names in paths are percent-encoded as one segment, and
+  an email address must look like one (one `@`, a domain with a dot, no `/`, `\`, `?`, `#`, `%`,
+  `:`, or whitespace) before it is placed in a path.
 
 ### What the Play API cannot do
 
@@ -462,6 +385,249 @@ scanning at most 2,000.
 
 Crash and ANR data are not in the Play Developer API; the vitals tools read them from the separate
 Play Developer Reporting API. An app or version with little usage may return no vitals rows at all.
+
+## API coverage
+
+Every method in Google's discovery documents for the Play Developer API (149) and the Play
+Developer Reporting API (25) is listed below once, with the tool that reaches it or the reason it
+is not exposed. The list of method ids is checked in as `scripts/play-api-methods.txt`, and
+`python3 scripts/check-coverage.py` fails when a method has no row, has two, or a row names a tool
+the server does not define.
+
+Of the 174 methods, 145 are reached by a typed tool, 6 only through the raw `play_api_get`, and 23
+are not exposed: the six `appstoreappsreview` methods (they serve third-party app store operators),
+the deprecated `monetization.subscriptions.archive`, ten batch writes whose single-item tools give
+the same capability, four writes the library has but no tool exposes because a safer equivalent
+tool exists (`edits.details.update`, `edits.testers.patch`, `edits.tracks.patch`,
+`edits.expansionfiles.patch`), and the deprecated `purchases.subscriptions.cancel` and
+`purchases.subscriptions.defer`.
+
+### Edits, tracks, bundles, APKs, reviews, and Data safety
+
+| Google method | Tool, or why it is not exposed |
+|---|---|
+| `androidpublisher.applications.dataSafety` | `play_upload_data_safety_labels` |
+| `androidpublisher.edits.tracks.create` | `play_create_track` |
+| `androidpublisher.edits.tracks.patch` | Not exposed as a tool; library only (`patchTrack`). The rollout, promotion, and upload tools replace the track with the retryable `PUT` (`edits.tracks.update`), which has the same body. |
+| `androidpublisher.edits.apks.upload` | `play_upload_and_release` with an `.apk` |
+| `androidpublisher.edits.apks.addexternallyhosted` | `play_add_externally_hosted_apk` |
+| `androidpublisher.edits.apks.list` | `play_list_apks`, `play_release_overview` |
+| `androidpublisher.edits.bundles.list` | `play_list_bundles`, `play_release_overview` |
+| `androidpublisher.edits.bundles.upload` | `play_upload_and_release` with an `.aab` |
+| `androidpublisher.edits.commit` | Every edit-scoped write: `play_upload_and_release`, `play_promote_release`, the four rollout tools, the store presence writes, `play_create_track`, `play_upload_deobfuscation_file`, `play_manage_expansion_file`, `play_add_externally_hosted_apk`. Each takes the commit arguments. |
+| `androidpublisher.edits.delete` | Every edit-scoped read (`withReadOnlyEdit`), and every edit-scoped write that fails (invariants 1 and 2). Not a tool of its own. |
+| `androidpublisher.edits.get` | `play_api_get` only (`/androidpublisher/v3/applications/{packageName}/edits/{editId}`, in a throwaway edit). Library: `getEdit`. An edit's id and expiry are not useful to an agent outside a tool that owns the edit. |
+| `androidpublisher.edits.insert` | Every edit-scoped tool: reads open a throwaway edit and delete it; writes open one and commit it. Not a tool of its own, so an agent never holds an open edit. |
+| `androidpublisher.edits.tracks.get` | `play_get_track`; also read by the rollout tools before they change a track |
+| `androidpublisher.edits.tracks.list` | `play_list_tracks`, `play_release_overview` |
+| `androidpublisher.edits.tracks.update` | `play_update_rollout`, `play_halt_rollout`, `play_resume_rollout`, `play_complete_rollout`, `play_promote_release`, `play_upload_and_release`, `play_add_externally_hosted_apk` with `track` |
+| `androidpublisher.edits.validate` | `play_validate_edit` |
+| `androidpublisher.reviews.get` | `play_api_get` only (`/androidpublisher/v3/applications/{packageName}/reviews/<reviewId>`). `play_list_reviews` already returns every review Google serves (the last week) with its id. |
+| `androidpublisher.reviews.list` | `play_list_reviews` |
+| `androidpublisher.reviews.reply` | `play_reply_to_review` |
+
+### Store presence
+
+| Google method | Tool, or why it is not exposed |
+|---|---|
+| `androidpublisher.edits.listings.list` | `play_store_listing_overview`; also read by `play_update_listings` and `play_delete_listings` (`allLanguages`) |
+| `androidpublisher.edits.listings.get` | `play_store_listing_overview` with `language` |
+| `androidpublisher.edits.listings.patch` | `play_update_listings`, for a language that has a listing |
+| `androidpublisher.edits.listings.update` | `play_update_listings`, for a language that has none |
+| `androidpublisher.edits.listings.delete` | `play_delete_listings` with `languages` |
+| `androidpublisher.edits.listings.deleteall` | `play_delete_listings` with `allLanguages` and `confirmDeleteAll` |
+| `androidpublisher.edits.images.list` | `play_list_images`, `play_store_listing_overview` |
+| `androidpublisher.edits.images.upload` | `play_upload_images` (simple media upload; `aiGeneratedState` supported) |
+| `androidpublisher.edits.images.delete` | `play_delete_images` with `imageIds` |
+| `androidpublisher.edits.images.deleteall` | `play_delete_images` with `allImages` and `confirmDeleteAll`; `play_upload_images` with `replaceExisting` |
+| `androidpublisher.edits.details.get` | `play_store_listing_overview` |
+| `androidpublisher.edits.details.patch` | `play_update_app_details` |
+| `androidpublisher.edits.details.update` | Not exposed as a tool; library only (`updateAppDetails`). Not a tool: a full replace can clear fields the call leaves out, and patching every field does the same job safely. |
+| `androidpublisher.edits.testers.get` | `play_get_track_audience` |
+| `androidpublisher.edits.testers.update` | `play_set_track_testers` |
+| `androidpublisher.edits.testers.patch` | Not exposed as a tool; library only (`patchTesters`). `Testers` has one field, so a patch and a replace are the same request; the tool uses the retryable `PUT`. |
+| `androidpublisher.edits.countryavailability.get` | `play_get_track_audience` |
+
+### Release artifacts and device tooling
+
+| Google method | Tool, or why it is not exposed |
+|---|---|
+| `androidpublisher.edits.deobfuscationfiles.upload` | `play_upload_deobfuscation_file` |
+| `androidpublisher.edits.expansionfiles.get` | `play_get_expansion_files` |
+| `androidpublisher.edits.expansionfiles.update` | `play_manage_expansion_file` `reference` |
+| `androidpublisher.edits.expansionfiles.patch` | Not exposed as a tool; library only (`patchExpansionFile`). `ExpansionFile` has two fields and only `referencesVersion` is settable, so a patch and a replace are the same request; the tool uses the retryable `PUT`. |
+| `androidpublisher.edits.expansionfiles.upload` | `play_manage_expansion_file` `upload` |
+| `androidpublisher.internalappsharingartifacts.uploadapk` | `play_upload_internal_sharing_artifact` with an `.apk` |
+| `androidpublisher.internalappsharingartifacts.uploadbundle` | `play_upload_internal_sharing_artifact` with an `.aab` |
+| `androidpublisher.generatedapks.list` | `play_list_generated_apks` |
+| `androidpublisher.generatedapks.download` | `play_download_apk` `source: generated` |
+| `androidpublisher.applications.tracks.releases.list` | `play_list_track_releases` |
+| `androidpublisher.apprecovery.list` | `play_list_app_recoveries` |
+| `androidpublisher.apprecovery.create` | `play_manage_app_recovery` `create` |
+| `androidpublisher.apprecovery.deploy` | `play_manage_app_recovery` `deploy` with `confirm` |
+| `androidpublisher.apprecovery.cancel` | `play_manage_app_recovery` `cancel` with `confirm` |
+| `androidpublisher.apprecovery.addTargeting` | `play_manage_app_recovery` `addTargeting` with `confirm` |
+| `androidpublisher.applications.deviceTierConfigs.list` | `play_list_device_tier_configs` |
+| `androidpublisher.applications.deviceTierConfigs.get` | `play_list_device_tier_configs` with `deviceTierConfigId` |
+| `androidpublisher.applications.deviceTierConfigs.create` | `play_create_device_tier_config` |
+| `androidpublisher.systemapks.variants.list` | `play_list_system_apk_variants` |
+| `androidpublisher.systemapks.variants.get` | `play_list_system_apk_variants` with `variantId` |
+| `androidpublisher.systemapks.variants.create` | `play_create_system_apk_variant` |
+| `androidpublisher.systemapks.variants.download` | `play_download_apk` `source: systemApk` |
+
+### Product catalog
+
+| Google method | Tool, or why it is not exposed |
+|---|---|
+| `androidpublisher.monetization.convertRegionPrices` | `play_convert_region_prices` |
+| `androidpublisher.monetization.subscriptions.list` | `play_list_subscriptions` |
+| `androidpublisher.monetization.subscriptions.get` | `play_list_subscriptions` with one `productIds` entry |
+| `androidpublisher.monetization.subscriptions.batchGet` | `play_list_subscriptions` with several `productIds` |
+| `androidpublisher.monetization.subscriptions.create` | `play_manage_subscription` `create` |
+| `androidpublisher.monetization.subscriptions.patch` | `play_manage_subscription` `update` |
+| `androidpublisher.monetization.subscriptions.delete` | `play_manage_subscription` `delete` with `confirmDelete` |
+| `androidpublisher.monetization.subscriptions.archive` | Not exposed. Deprecated in the discovery document: "subscription archiving is not supported." |
+| `androidpublisher.monetization.subscriptions.batchUpdate` | Not exposed; `play_manage_subscription` `update` covers each subscription. |
+| `androidpublisher.monetization.subscriptions.basePlans.activate` | `play_manage_base_plan` `activate` |
+| `androidpublisher.monetization.subscriptions.basePlans.deactivate` | `play_manage_base_plan` `deactivate` |
+| `androidpublisher.monetization.subscriptions.basePlans.delete` | `play_manage_base_plan` `delete` with `confirmDelete` |
+| `androidpublisher.monetization.subscriptions.basePlans.migratePrices` | `play_manage_base_plan` `migratePrices` with `confirmPriceMigration` |
+| `androidpublisher.monetization.subscriptions.basePlans.batchMigratePrices` | Not exposed; `migratePrices` covers each base plan. |
+| `androidpublisher.monetization.subscriptions.basePlans.batchUpdateStates` | Not exposed; `activate` and `deactivate` cover each base plan. |
+| `androidpublisher.monetization.subscriptions.basePlans.offers.list` | `play_list_subscription_offers`; also `play_list_subscriptions` offer counts |
+| `androidpublisher.monetization.subscriptions.basePlans.offers.get` | `play_list_subscription_offers` with one `offerIds` entry |
+| `androidpublisher.monetization.subscriptions.basePlans.offers.batchGet` | `play_list_subscription_offers` with several `offerIds` |
+| `androidpublisher.monetization.subscriptions.basePlans.offers.create` | `play_manage_subscription_offer` `create` |
+| `androidpublisher.monetization.subscriptions.basePlans.offers.patch` | `play_manage_subscription_offer` `update` |
+| `androidpublisher.monetization.subscriptions.basePlans.offers.delete` | `play_manage_subscription_offer` `delete` with `confirmDelete` |
+| `androidpublisher.monetization.subscriptions.basePlans.offers.activate` | `play_manage_subscription_offer` `activate` |
+| `androidpublisher.monetization.subscriptions.basePlans.offers.deactivate` | `play_manage_subscription_offer` `deactivate` |
+| `androidpublisher.monetization.subscriptions.basePlans.offers.batchUpdate` | Not exposed; `update` covers each offer. |
+| `androidpublisher.monetization.subscriptions.basePlans.offers.batchUpdateStates` | Not exposed; `activate` and `deactivate` cover each offer. |
+| `androidpublisher.monetization.onetimeproducts.list` | `play_list_one_time_products` |
+| `androidpublisher.monetization.onetimeproducts.get` | `play_list_one_time_products` with one `productIds` entry |
+| `androidpublisher.monetization.onetimeproducts.batchGet` | `play_list_one_time_products` with several `productIds` |
+| `androidpublisher.monetization.onetimeproducts.patch` | `play_manage_one_time_product` `update` (`allowMissing` creates) |
+| `androidpublisher.monetization.onetimeproducts.delete` | `play_manage_one_time_product` `delete` with `confirmDelete` |
+| `androidpublisher.monetization.onetimeproducts.batchUpdate` | Not exposed; `update` covers each product. |
+| `androidpublisher.monetization.onetimeproducts.batchDelete` | Not exposed; `delete` covers each product. |
+| `androidpublisher.monetization.onetimeproducts.purchaseOptions.batchUpdateStates` | `play_manage_purchase_options` `activate` or `deactivate` (one request for every option given) |
+| `androidpublisher.monetization.onetimeproducts.purchaseOptions.batchDelete` | `play_manage_purchase_options` `delete` with `confirmDelete`; one request per option, since Google requires each request in a batch to name a different product |
+| `androidpublisher.monetization.onetimeproducts.purchaseOptions.offers.list` | `play_list_one_time_product_offers` |
+| `androidpublisher.monetization.onetimeproducts.purchaseOptions.offers.batchGet` | `play_list_one_time_product_offers` with `offerIds` (Google has no single-offer get) |
+| `androidpublisher.monetization.onetimeproducts.purchaseOptions.offers.batchUpdate` | `play_manage_one_time_product_offer` `update` (one offer per call; `allowMissing` creates) |
+| `androidpublisher.monetization.onetimeproducts.purchaseOptions.offers.activate` | `play_manage_one_time_product_offer` `activate` |
+| `androidpublisher.monetization.onetimeproducts.purchaseOptions.offers.deactivate` | `play_manage_one_time_product_offer` `deactivate` |
+| `androidpublisher.monetization.onetimeproducts.purchaseOptions.offers.cancel` | `play_manage_one_time_product_offer` `cancel` with `confirmCancel` |
+| `androidpublisher.monetization.onetimeproducts.purchaseOptions.offers.batchDelete` | `play_manage_one_time_product_offer` `delete` with `confirmDelete` |
+| `androidpublisher.monetization.onetimeproducts.purchaseOptions.offers.batchUpdateStates` | Not exposed; `activate`, `deactivate`, and `cancel` cover each offer. |
+| `androidpublisher.inappproducts.list` | `play_list_in_app_products` |
+| `androidpublisher.inappproducts.get` | `play_list_in_app_products` with one `skus` entry |
+| `androidpublisher.inappproducts.batchGet` | `play_list_in_app_products` with several `skus` |
+| `androidpublisher.inappproducts.insert` | `play_manage_in_app_product` `insert` |
+| `androidpublisher.inappproducts.patch` | `play_manage_in_app_product` `patch` |
+| `androidpublisher.inappproducts.update` | `play_manage_in_app_product` `update` (`allowMissing` creates) |
+| `androidpublisher.inappproducts.delete` | `play_manage_in_app_product` `delete` with `confirmDelete` |
+| `androidpublisher.inappproducts.batchUpdate` | Not exposed; `update` covers each product. |
+| `androidpublisher.inappproducts.batchDelete` | Not exposed; `delete` covers each product. |
+
+### Purchases and orders
+
+| Google method | Tool, or why it is not exposed |
+|---|---|
+| `androidpublisher.orders.get` | `play_get_orders` with one id |
+| `androidpublisher.orders.batchget` | `play_get_orders` with several ids (at most 100 per call; Google allows 1,000) |
+| `androidpublisher.orders.refund` | `play_manage_order` `refund` (`revoke` optional) |
+| `androidpublisher.orders.reviewrefund` | `play_manage_order` `reviewRefund` with `body` |
+| `androidpublisher.purchases.productsv2.getproductpurchasev2` | `play_get_product_purchase` (default, `api: v2`) |
+| `androidpublisher.purchases.products.get` | `play_get_product_purchase` with `api: v1` and `productId`; only it reports promo-code and rewarded purchases (`purchaseType`) |
+| `androidpublisher.purchases.products.acknowledge` | `play_manage_product_purchase` `acknowledge` |
+| `androidpublisher.purchases.products.consume` | `play_manage_product_purchase` `consume` |
+| `androidpublisher.purchases.subscriptionsv2.get` | `play_get_subscription_purchase` |
+| `androidpublisher.purchases.subscriptionsv2.cancel` | `play_manage_subscription_purchase` `cancel` |
+| `androidpublisher.purchases.subscriptionsv2.revoke` | `play_manage_subscription_purchase` `revoke` |
+| `androidpublisher.purchases.subscriptionsv2.defer` | `play_manage_subscription_purchase` `defer` |
+| `androidpublisher.purchases.subscriptionsv2.activateoffertargeting` | `play_manage_subscriber_plan` `activateOfferTargeting` |
+| `androidpublisher.purchases.subscriptionsv2.deactivateoffertargeting` | `play_manage_subscriber_plan` `deactivateOfferTargeting` |
+| `androidpublisher.purchases.subscriptionsv2.scheduleplantransition` | `play_manage_subscriber_plan` `schedulePlanTransition` |
+| `androidpublisher.purchases.subscriptionsv2.cancelplantransition` | `play_manage_subscriber_plan` `cancelPlanTransition` |
+| `androidpublisher.purchases.subscriptions.acknowledge` | `play_manage_subscription_purchase` `acknowledge` (the only acknowledgement method for subscriptions) |
+| `androidpublisher.purchases.subscriptions.cancel` | Not exposed as a tool; library only (`cancelLegacySubscriptionPurchase`). Deprecated in favour of `subscriptionsv2.cancel`, which the tool uses. |
+| `androidpublisher.purchases.subscriptions.defer` | Not exposed as a tool; library only (`deferLegacySubscriptionPurchase`). Deprecated in favour of `subscriptionsv2.defer`, which the tool uses. |
+| `androidpublisher.purchases.voidedpurchases.list` | `play_list_voided_purchases` |
+| `androidpublisher.externaltransactions.getexternaltransaction` | `play_get_external_transaction` |
+| `androidpublisher.externaltransactions.createexternaltransaction` | `play_manage_external_transaction` `create` |
+| `androidpublisher.externaltransactions.refundexternaltransaction` | `play_manage_external_transaction` `refund` |
+
+### Account administration and app signing
+
+| Google method | Tool, or why it is not exposed |
+|---|---|
+| `androidpublisher.appsigning.enrollApp` | `play_manage_app_signing` `enrollApp` (self-hosted Cloud KMS keys only) |
+| `androidpublisher.appsigning.rotateAppSigningKey` | `play_manage_app_signing` `rotateAppSigningKey` (self-hosted Cloud KMS keys only) |
+| `androidpublisher.grants.create` | `play_manage_user_grant` `grant` |
+| `androidpublisher.grants.delete` | `play_manage_user_grant` `revoke` |
+| `androidpublisher.grants.patch` | `play_manage_user_grant` `update` (update mask `appLevelPermissions`) |
+| `androidpublisher.users.create` | `play_manage_user` `invite` (both write switches and `confirm`) |
+| `androidpublisher.users.delete` | `play_manage_user` `remove` |
+| `androidpublisher.users.list` | `play_list_users` |
+| `androidpublisher.users.patch` | `play_manage_user` `update`: account-wide permissions and expiry, update mask from the arguments given |
+
+### Third-party app stores
+
+| Google method | Tool, or why it is not exposed |
+|---|---|
+| `androidpublisher.appstoreappsreview.createappstorehostedapp` | Not exposed. For operators of third-party app stores in Google's Third-party app store on Play program, not for developers of an app on Google Play; see [Third-party app store resources](#third-party-app-store-resources). |
+| `androidpublisher.appstoreappsreview.updateappstorehostedapp` | Not exposed. For operators of third-party app stores in Google's Third-party app store on Play program, not for developers of an app on Google Play; see [Third-party app store resources](#third-party-app-store-resources). |
+| `androidpublisher.appstoreappsreview.updateappstorehostedapppublishstatus` | Not exposed. For operators of third-party app stores in Google's Third-party app store on Play program, not for developers of an app on Google Play; see [Third-party app store resources](#third-party-app-store-resources). |
+| `androidpublisher.appstoreappsreview.uploadapk` | Not exposed. For operators of third-party app stores in Google's Third-party app store on Play program, not for developers of an app on Google Play; see [Third-party app store resources](#third-party-app-store-resources). |
+| `androidpublisher.appstoreappsreview.uploadappstoreapppolicydeclarationfile` | Not exposed. For operators of third-party app stores in Google's Third-party app store on Play program, not for developers of an app on Google Play; see [Third-party app store resources](#third-party-app-store-resources). |
+| `androidpublisher.appstoreappsreview.uploadimage` | Not exposed. For operators of third-party app stores in Google's Third-party app store on Play program, not for developers of an app on Google Play; see [Third-party app store resources](#third-party-app-store-resources). |
+| `androidpublisher.appstorecatalog.recentappviews.get` | `play_api_get` only (`/androidpublisher/v3/appstorecatalog/<store package>/recentAppViews/<app package>`). For registered third-party app stores; see [Third-party app store resources](#third-party-app-store-resources). |
+| `androidpublisher.appstorecatalog.recentupdateevents.list` | `play_api_get` only (`/androidpublisher/v3/appstorecatalog/<store package>/recentUpdateEvents?startTime=…&endTime=…`). For registered third-party app stores; see [Third-party app store resources](#third-party-app-store-resources). |
+
+### Play Developer Reporting API (Android vitals)
+
+| Google method | Tool, or why it is not exposed |
+|---|---|
+| `playdeveloperreporting.anomalies.list` | `play_list_vitals_anomalies` |
+| `playdeveloperreporting.apps.fetchReleaseFilterOptions` | `play_api_get` only (`api: reporting`, `/v1beta1/apps/{packageName}:fetchReleaseFilterOptions`). The vitals tools filter by `versionCode` directly. |
+| `playdeveloperreporting.apps.search` | `play_api_get` only (`api: reporting`, `/v1beta1/apps:search`). Every tool already takes the package name. |
+| `playdeveloperreporting.vitals.anonrssandswapmemoryusage.get` | `play_query_vitals_metric` `metricSet: anonRssAndSwapMemoryUsage` (reads the freshness to end the range at the latest computed day) |
+| `playdeveloperreporting.vitals.anonrssandswapmemoryusage.query` | `play_query_vitals_metric` `metricSet: anonRssAndSwapMemoryUsage` |
+| `playdeveloperreporting.vitals.anrrate.get` | `play_query_vitals_metric` `metricSet: anrRate`, `play_vitals_overview` (reads the freshness to end the range at the latest computed day) |
+| `playdeveloperreporting.vitals.anrrate.query` | `play_query_vitals_metric` `metricSet: anrRate`, `play_vitals_overview` |
+| `playdeveloperreporting.vitals.bitmapmemoryusage.get` | `play_query_vitals_metric` `metricSet: bitmapMemoryUsage` (reads the freshness to end the range at the latest computed day) |
+| `playdeveloperreporting.vitals.bitmapmemoryusage.query` | `play_query_vitals_metric` `metricSet: bitmapMemoryUsage` |
+| `playdeveloperreporting.vitals.crashrate.get` | `play_query_vitals_metric` `metricSet: crashRate`, `play_vitals_overview` (reads the freshness to end the range at the latest computed day) |
+| `playdeveloperreporting.vitals.crashrate.query` | `play_query_vitals_metric` `metricSet: crashRate`, `play_vitals_overview` |
+| `playdeveloperreporting.vitals.errors.counts.get` | `play_query_vitals_metric` `metricSet: errorCount` (freshness) |
+| `playdeveloperreporting.vitals.errors.counts.query` | `play_query_vitals_metric` `metricSet: errorCount` (always split by `reportType`) |
+| `playdeveloperreporting.vitals.errors.issues.search` | `play_list_error_issues` |
+| `playdeveloperreporting.vitals.errors.reports.search` | `play_list_error_reports` |
+| `playdeveloperreporting.vitals.excessivewakeuprate.get` | `play_query_vitals_metric` `metricSet: excessiveWakeupRate` (reads the freshness to end the range at the latest computed day) |
+| `playdeveloperreporting.vitals.excessivewakeuprate.query` | `play_query_vitals_metric` `metricSet: excessiveWakeupRate` |
+| `playdeveloperreporting.vitals.lmkrate.get` | `play_query_vitals_metric` `metricSet: lmkRate` (reads the freshness to end the range at the latest computed day) |
+| `playdeveloperreporting.vitals.lmkrate.query` | `play_query_vitals_metric` `metricSet: lmkRate` |
+| `playdeveloperreporting.vitals.slowrenderingrate.get` | `play_query_vitals_metric` `metricSet: slowRenderingRate` (reads the freshness to end the range at the latest computed day) |
+| `playdeveloperreporting.vitals.slowrenderingrate.query` | `play_query_vitals_metric` `metricSet: slowRenderingRate` |
+| `playdeveloperreporting.vitals.slowstartrate.get` | `play_query_vitals_metric` `metricSet: slowStartRate` (reads the freshness to end the range at the latest computed day) |
+| `playdeveloperreporting.vitals.slowstartrate.query` | `play_query_vitals_metric` `metricSet: slowStartRate` |
+| `playdeveloperreporting.vitals.stuckbackgroundwakelockrate.get` | `play_query_vitals_metric` `metricSet: stuckBackgroundWakelockRate` (reads the freshness to end the range at the latest computed day) |
+| `playdeveloperreporting.vitals.stuckbackgroundwakelockrate.query` | `play_query_vitals_metric` `metricSet: stuckBackgroundWakelockRate` |
+
+### Third-party app store resources
+
+`appstoreappsreview` (create and update a hosted app record, its publish status, and upload its
+APKs, images, and policy declaration files) and `appstorecatalog` (recent catalog update events and
+recent app views) are not for developers of an app on Google Play. Google documents them as the
+[App Store Review API](https://developers.google.com/android-publisher/app-store-review) and the
+[Play Catalog API](https://developers.google.com/android-publisher/play-catalog), for third-party
+app stores enrolled in Google's Third-party app store on Play program: every path is keyed by the
+store's own package name (`appStorePackageName`), and the catalog only returns apps that opted in
+to that store. This server has no typed tools for them. The two `appstorecatalog` reads are plain
+`GET`s, so a store operator's service account can still reach them through `play_api_get`; the
+six `appstoreappsreview` methods are `POST`s and cannot be reached.
 
 ## Example prompts
 
@@ -485,3 +651,5 @@ Play Developer Reporting API. An app or version with little usage may return no 
 - "What happened to order GPA.1234-5678-9012-34567, and was it refunded?"
 - "Which purchases were refunded or charged back in the last week, and why?"
 - "Refund order GPA.1234-5678-9012-34567 and revoke access." (needs both write switches; the agent should confirm first)
+- "Who has access to developer account 1234567890123456789, and who can release to production?"
+- "Give user@example.com reply-to-reviews access on com.example.app." (needs writes and account administration; the agent should confirm first)

@@ -40,11 +40,13 @@ for key in sorted(used - declared):
 for key in sorted(declared - used):
     errors.append(f"plugin.json declares user_config.{key} that .mcp.json never uses")
 
-# Purchase writes refund and cancel customers' purchases; the plugin must never offer a toggle
-# for them. They are enabled only by setting the variable in the server's environment by hand.
+# Purchase writes refund and cancel customers' purchases, and account administration changes who
+# can reach the Play Console; the plugin must never offer a toggle for either. They are enabled
+# only by setting the variable in the server's environment by hand.
 for name, document in (("plugin.json", manifest), (".mcp.json", mcp)):
-    if "GOOGLE_PLAY_ENABLE_PURCHASE_WRITES" in json.dumps(document):
-        errors.append(f"{name} must not set GOOGLE_PLAY_ENABLE_PURCHASE_WRITES")
+    for variable in ("GOOGLE_PLAY_ENABLE_PURCHASE_WRITES", "GOOGLE_PLAY_ENABLE_ACCOUNT_ADMIN"):
+        if variable in json.dumps(document):
+            errors.append(f"{name} must not set {variable}")
 
 for server in mcp["mcpServers"].values():
     launcher = server["command"].replace("${CLAUDE_PLUGIN_ROOT}", PLUGIN)

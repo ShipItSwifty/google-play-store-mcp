@@ -46,12 +46,15 @@ extension GooglePlayClient {
         }
     }
 
-    /// `error` with every occurrence of each secret, plain or percent-encoded, shortened.
-    static func redacting(_ error: GoogleAPIError, _ secrets: [String]) -> GoogleAPIError {
+    /// `error` with every occurrence of each secret, plain or percent-encoded, replaced by
+    /// `abbreviation` of it (by default ``abbreviatedIdentifier(_:)``).
+    static func redacting(
+        _ error: GoogleAPIError, _ secrets: [String], abbreviation: (String) -> String = abbreviatedIdentifier
+    ) -> GoogleAPIError {
         func scrub(_ text: String) -> String {
             var text = text
             for secret in secrets where !secret.isEmpty {
-                let short = abbreviatedIdentifier(secret)
+                let short = abbreviation(secret)
                 text = text.replacingOccurrences(of: secret, with: short)
                 if let encoded = secret.addingPercentEncoding(withAllowedCharacters: pathSegmentAllowed), encoded != secret {
                     text = text.replacingOccurrences(of: encoded, with: short)

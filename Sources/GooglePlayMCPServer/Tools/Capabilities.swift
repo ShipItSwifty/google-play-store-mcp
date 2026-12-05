@@ -16,12 +16,18 @@ extension PlayTools {
         /// acknowledgements, consumption, plan changes, and external transactions, which act on
         /// customers' purchases and money. Needed on top of ``writes``.
         case purchaseWrites
+        /// `GOOGLE_PLAY_ENABLE_ACCOUNT_ADMIN`: inviting, changing, and removing developer account
+        /// users, their per-app permission grants, and app signing key enrollment and rotation,
+        /// which can lock people out of the account or change who can ship an app. Needed on top
+        /// of ``writes``.
+        case accountAdmin
 
         /// The variable that turns this switch on.
         var environmentVariable: String {
             switch self {
             case .writes: "GOOGLE_PLAY_ENABLE_WRITES"
             case .purchaseWrites: "GOOGLE_PLAY_ENABLE_PURCHASE_WRITES"
+            case .accountAdmin: "GOOGLE_PLAY_ENABLE_ACCOUNT_ADMIN"
             }
         }
 
@@ -30,6 +36,7 @@ extension PlayTools {
             switch self {
             case .writes: "the write tools"
             case .purchaseWrites: "the purchase, order, and refund write tools"
+            case .accountAdmin: "the account administration tools (users, permission grants, and app signing keys)"
             }
         }
     }

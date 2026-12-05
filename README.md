@@ -7,8 +7,8 @@ default.
 | Product | Purpose |
 |---|---|
 | `GoogleAuthKit` | Service-account JWT and OAuth2 exchange, plus Workload Identity Federation for Google APIs. |
-| `GooglePlayKit` | Play Developer API client for tracks, rollouts, promotion, artifacts (generated and system APKs and their downloads, deobfuscation and expansion files, externally hosted APKs, internal app sharing), app recovery, device tier configs, reviews and replies, releases, store listings and images, app details, testers, country availability, Data safety, the product catalog (subscriptions, base plans, offers, one-time products, in-app products, regional price conversion), and orders, purchases, voided purchases, refunds, and external transactions, plus a Reporting API client for crash and ANR rates, error clusters and reports, and anomalies. |
-| `google-play-store-mcp` | MCP server exposing Play reads, release artifacts and device tooling, store presence, the product catalog, orders and purchases, Android vitals, a raw read passthrough, and optional release, artifact, app recovery, store listing, and product catalog writes and APK downloads, plus purchase writes behind a second switch. |
+| `GooglePlayKit` | Play Developer API client for tracks, rollouts, promotion, artifacts (generated and system APKs and their downloads, deobfuscation and expansion files, externally hosted APKs, internal app sharing), app recovery, device tier configs, reviews and replies, releases, store listings and images, app details, testers, country availability, Data safety, the product catalog (subscriptions, base plans, offers, one-time products, in-app products, regional price conversion), orders, purchases, voided purchases, refunds, and external transactions, and developer account users, permission grants, and self-hosted Cloud KMS app signing, plus a Reporting API client for crash and ANR rates, error clusters and reports, and anomalies. |
+| `google-play-store-mcp` | MCP server exposing Play reads, release artifacts and device tooling, store presence, the product catalog, orders and purchases, developer account users, Android vitals, a raw read passthrough, and optional release, artifact, app recovery, store listing, and product catalog writes and APK downloads, plus purchase writes and account administration, each behind a switch of its own. |
 
 ## Quick start
 
@@ -23,7 +23,8 @@ default.
 3. Ask your agent: “What's live on production for `com.example.app`, and how are reviews and crash rates for the new version?”
 
 Write tools appear only when `GOOGLE_PLAY_ENABLE_WRITES=1`; refunds and other purchase writes also need
-`GOOGLE_PLAY_ENABLE_PURCHASE_WRITES=1`. See the [tool catalog](guides/tools.md#tool-catalog)
+`GOOGLE_PLAY_ENABLE_PURCHASE_WRITES=1`, and user, permission, and app signing changes
+`GOOGLE_PLAY_ENABLE_ACCOUNT_ADMIN=1`. See the [tool catalog](guides/tools.md#tool-catalog)
 for what the server can do and how each tool has been verified.
 
 [API documentation (DocC)](https://shipitswifty.github.io/google-play-store-mcp/) covers both libraries.

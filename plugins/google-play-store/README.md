@@ -97,7 +97,11 @@ offers, one-time products, purchase options, and in-app products, and migrate su
 prices. Product catalog changes are not edit-scoped: they take effect immediately, and deletes,
 price migrations, and offer cancellations need explicit confirmation. Refunds, subscription
 cancellations and revocations, and other purchase writes are never enabled by this plugin's settings:
-they also need `GOOGLE_PLAY_ENABLE_PURCHASE_WRITES=1` in the server's environment. By default a write fails rather
+they also need `GOOGLE_PLAY_ENABLE_PURCHASE_WRITES=1` in the server's environment. Inviting,
+changing, or removing developer account users, changing their per-app permissions, and self-hosted
+Cloud KMS app signing changes are likewise never enabled by this plugin: they need
+`GOOGLE_PLAY_ENABLE_ACCOUNT_ADMIN=1` in the server's environment. Reading a developer account's
+users returns your team's email addresses and permissions. By default a write fails rather
 than cancel changes already in Play review. The skills ask for confirmation before changing
 Play state.
 

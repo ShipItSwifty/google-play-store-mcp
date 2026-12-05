@@ -12,7 +12,8 @@ Three products in one package:
   `GooglePlayReportingClient` (reached as `client.reporting`) for the Play Developer Reporting API
   (Android vitals). Depends on `GoogleAuthKit`.
 - **`google-play-store-mcp`** — MCP server over stdio, read-only unless `GOOGLE_PLAY_ENABLE_WRITES=1`;
-  purchase writes also need `GOOGLE_PLAY_ENABLE_PURCHASE_WRITES=1`.
+  purchase writes also need `GOOGLE_PLAY_ENABLE_PURCHASE_WRITES=1`, and account administration
+  (users, permission grants, app signing keys) `GOOGLE_PLAY_ENABLE_ACCOUNT_ADMIN=1`.
 
 The repo also ships a Claude Code plugin (`.claude-plugin/marketplace.json` →
 `plugins/google-play-store/`). It registers the server by name and carries workflow skills
@@ -29,7 +30,8 @@ Extracted from [ShipItSwifty](https://github.com/ShipItSwifty/shipitswifty), whi
   (vitals tools in `VitalsTools.swift`, the raw passthrough in `APIGetTool.swift`, product catalog
   tools in `MonetizationTools.swift` and `MonetizationWriteTools.swift`, purchase and order tools in
   `PurchaseTools.swift` and `PurchaseWriteTools.swift`, release artifact and device tooling tools in
-  `ArtifactTools.swift` and `ArtifactWriteTools.swift`, the switches in `Capabilities.swift`)
+  `ArtifactTools.swift` and `ArtifactWriteTools.swift`, developer account users, grants, and app
+  signing in `AccountTools.swift` and `AccountWriteTools.swift`, the switches in `Capabilities.swift`)
 - `Sources/GooglePlayKit/GooglePlayMonetizationAPI.swift` — the catalog API: not edit-scoped, so
   every write is live the moment Google accepts it
 - `Sources/GooglePlayKit/GooglePlayMediaDownload.swift` — the one path that writes to the local disk
@@ -111,11 +113,12 @@ Extracted from [ShipItSwifty](https://github.com/ShipItSwifty/shipitswifty), whi
     never as another boolean. The plugin's `user_config` and `.mcp.json` must never set the purchase
     switch (`check-plugin.py` fails if they do). Each purchase write also needs `confirm: true`, a
     weaker guard the model sets itself, acts on one order or purchase, and is a never-retried `POST`.
-19. **Purchase identifiers stay out of logs and errors.** Purchase tokens, order ids, and external
-    transaction ids go through `GooglePlayClient.purchaseSegment`; `loggablePath` replaces the
-    segment after `tokens/`, `orders/`, and `externalTransactions/` (keeping only a known custom
-    method) and drops query strings, and errors name them only by `abbreviatedIdentifier`, even
-    when Google's error body repeats one. Purchase tool payloads leave out the buyer's address
+19. **Purchase identifiers and email addresses stay out of logs and errors.** Purchase tokens,
+    order ids, and external transaction ids go through `GooglePlayClient.purchaseSegment`, and
+    developer account users' email addresses through `userSegment`; `loggablePath` replaces the
+    segment after `tokens/`, `orders/`, `externalTransactions/`, and `users/` (keeping only a known
+    custom method) and drops query strings, and errors name them only by `abbreviatedIdentifier`
+    or `abbreviatedEmail`, even when Google's error body repeats one. Purchase tool payloads leave out the buyer's address
     beyond country, profile and email fields, obfuscated account ids, survey free text, and
     developer payloads.
 20. **Downloads write only where the caller says, and never hand bytes to the model.**
@@ -127,6 +130,16 @@ Extracted from [ShipItSwifty](https://github.com/ShipItSwifty/shipitswifty), whi
     `googleapis.com` or `googleusercontent.com`, with `Authorization` removed when the host
     changes; any other redirect is refused. `play_download_apk` writes to the local disk, so it is
     `isReadOnly: false` and needs `GOOGLE_PLAY_ENABLE_WRITES`, even though Play does not change.
+21. **Account administration needs both switches.** Inviting, changing, and removing developer
+    account users, their per-app grants, and app signing enrollment and key rotation
+    (`AccountWriteTools.swift`) can lock people out of the account or change who can ship, so they
+    declare `requires: [.accountAdmin]` and are advertised and served only when
+    `GOOGLE_PLAY_ENABLE_WRITES` *and* `GOOGLE_PLAY_ENABLE_ACCOUNT_ADMIN` are on; a call with either
+    off is refused naming each missing variable. The purchase switch neither enables nor is needed
+    for them. The plugin's `user_config` and `.mcp.json` must never set this switch either
+    (`check-plugin.py` fails if they do). Each call also needs `confirm: true`, and its refusal
+    names the email address or app and the exact change. `play_list_users` is a read and needs no
+    switch. The app signing tool applies only to self-hosted Cloud KMS keys and says so.
 
 ## MCP SDK and protocol
 
@@ -151,7 +164,9 @@ Extracted from [ShipItSwifty](https://github.com/ShipItSwifty/shipitswifty), whi
    `PlayTools.purchaseReadSpecs` in `PurchaseTools.swift` or `PlayTools.purchaseWriteSpecs` in
    `PurchaseWriteTools.swift` (which also pass `requires: [.purchaseWrites]`),
    `PlayTools.artifactReadSpecs` in `ArtifactTools.swift` or `PlayTools.artifactWriteSpecs` in
-   `ArtifactWriteTools.swift`,
+   `ArtifactWriteTools.swift`, `PlayTools.accountReadSpecs` in `AccountTools.swift` or
+   `PlayTools.accountWriteSpecs` in `AccountWriteTools.swift` (which also pass
+   `requires: [.accountAdmin]`),
    `PlayTools.vitalsSpecs` in `VitalsTools.swift`, or `PlayTools.rawSpecs` in `APIGetTool.swift`. `readSpecs` and `writeSpecs`
    concatenate the lists. The JSON Schema is derived from the
    `arguments` array, so there is no separate schema to update and no dispatch `switch` to extend.
@@ -171,7 +186,9 @@ Extracted from [ShipItSwifty](https://github.com/ShipItSwifty/shipitswifty), whi
    `title:` when that reads badly.
 5. Add tests in `Tests/GooglePlayMCPServerTests/PlayToolsTests.swift`. The catalog tests
    (uniqueness, gating, required arguments) cover new tools automatically.
-6. Update the tool table in `guides/tools.md`.
+6. Update the tool table in `guides/tools.md`, and the method's row under API coverage there
+   (`python3 scripts/check-coverage.py` fails unless every method in
+   `scripts/play-api-methods.txt` has exactly one row).
 7. If the tool changes how an agent should sequence calls, update `GooglePlayMCP.instructions`
    in `Entry.swift` (a test checks that every `play_*` name it mentions exists) and any skill
    under `plugins/google-play-store/skills/` that should use it (`scripts/check-plugin.py` fails
@@ -221,6 +238,14 @@ Extracted from [ShipItSwifty](https://github.com/ShipItSwifty/shipitswifty), whi
   recovery `deploy`, `cancel`, and `addTargeting` reach devices at once and need `confirm: true`.
   The download URL (`…:download?alt=media` on the API host) follows Google's discovery document
   and client libraries but is verified only against mocked HTTP.
+- **Account administration is account-wide and immediate.** Users and grants are addressed by
+  the developer account id (digits) and the user's email address, not by package; there is no
+  `users.get`, so `play_list_users` pages through the account. A user Google marks `partial`
+  (the account owner, or someone holding permissions the caller cannot see) cannot be fully
+  managed. `appsigning.enrollApp` and `appsigning.rotateAppSigningKey` work only with a
+  self-hosted Cloud KMS key; standard Play App Signing enrollment and rotation are Play Console
+  only. `appstoreappsreview` and `appstorecatalog` serve third-party app store operators and have
+  no tools (the two catalog reads stay reachable through `play_api_get`).
 - **Replies are public and immediate.** `reviews.reply` is not edit-scoped and has no draft state;
   Play rejects replies over about 350 characters.
 
@@ -233,6 +258,8 @@ scripts/coverage-gate.sh
 xcrun swift-format lint --recursive --strict --configuration .swift-format Sources Tests
 
 python3 scripts/check-plugin.py
+# Every Google API method mapped once in guides/tools.md (not run in CI).
+python3 scripts/check-coverage.py
 
 # MCP smoke test — both protocol eras against the real binary; lists read tools only.
 swift build --product google-play-store-mcp

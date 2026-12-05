@@ -454,10 +454,10 @@ public struct GooglePlayClient: Sendable {
         return 0
     }
 
-    /// The path segments whose next segment identifies a customer's purchase: a purchase token
-    /// (`tokens/`), an order id (`orders/`), or an external transaction id
-    /// (`externalTransactions/`).
-    static let redactedPathPrefixes: Set<String> = ["tokens", "orders", "externalTransactions"]
+    /// The path segments whose next segment identifies a customer's purchase or a person: a
+    /// purchase token (`tokens/`), an order id (`orders/`), an external transaction id
+    /// (`externalTransactions/`), or a developer account user's email address (`users/`).
+    static let redactedPathPrefixes: Set<String> = ["tokens", "orders", "externalTransactions", "users"]
 
     /// The custom methods kept after a redacted segment, so a log still says which action ran.
     /// Only these are kept: anything else after a `:` could be part of the identifier.
@@ -469,7 +469,8 @@ public struct GooglePlayClient: Sendable {
     /// A request path safe to log or put in an error.
     ///
     /// The segment after `tokens/`, `orders/`, or `externalTransactions/` identifies a customer's
-    /// purchase, so it is replaced by `…`, keeping only a known custom method such as `:refund`.
+    /// purchase, and the one after `users/` is an email address, so it is replaced by `…`, keeping
+    /// only a known custom method such as `:refund`.
     /// A query string, if any, is dropped: it can carry order ids (`orders:batchGet`). Pass the
     /// path percent-encoded, as ``loggablePath(of:)`` does, so an encoded `/` inside an identifier
     /// cannot split it into segments that escape redaction.
