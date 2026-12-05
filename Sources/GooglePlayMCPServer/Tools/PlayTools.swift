@@ -18,8 +18,7 @@ enum PlayTools {
     /// Off by default: an agent exploring an app's release state should not be one malformed
     /// argument away from changing a production rollout.
     static func writesEnabled(_ environment: [String: String] = ProcessInfo.processInfo.environment) -> Bool {
-        guard let raw = environment["GOOGLE_PLAY_ENABLE_WRITES"]?.lowercased() else { return false }
-        return raw == "1" || raw == "true" || raw == "yes"
+        enabledCapabilities(environment).contains(.writes)
     }
 
     /// The package tools fall back to when a call omits `packageName`, from
@@ -36,12 +35,40 @@ enum PlayTools {
     /// Every tool this server can serve, read tools first.
     static let allSpecs: [ToolSpec] = readSpecs + writeSpecs
 
-    /// The tools advertised to the host, filtered by the write gate.
+    /// The tools advertised to the host: those whose every required switch is on.
+    static func specs(enabled capabilities: Set<Capability>) -> [ToolSpec] {
+        allSpecs.filter { $0.requiredCapabilities.isSubset(of: capabilities) }
+    }
+
+    /// The tools advertised when only the ordinary write switch is considered: every read tool,
+    /// plus, when `writesEnabled`, the write tools that need no other switch.
     static func specs(writesEnabled: Bool) -> [ToolSpec] {
-        writesEnabled ? allSpecs : readSpecs
+        specs(enabled: capabilities(writesEnabled: writesEnabled))
     }
 
     /// Dispatches one `tools/call` request.
+    static func call(
+        name: String,
+        arguments: [String: Value],
+        capabilities: Set<Capability>,
+        defaultPackageName: String? = nil,
+        clientProvider: @escaping ClientProvider
+    ) async throws -> CallTool.Result {
+        guard let spec = allSpecs.first(where: { $0.name == name }) else {
+            throw GoogleAPIError.invalidConfiguration(reason: "Unknown tool '\(name)'.")
+        }
+        // Distinguish "gated off" from "does not exist", and name every switch still off:
+        // otherwise a user who forgot one variable sees the same message as one who typo'd a name.
+        let missing = Capability.allCases.filter { spec.requiredCapabilities.contains($0) && !capabilities.contains($0) }
+        guard missing.isEmpty else {
+            let fixes = missing.map { "Set \($0.environmentVariable)=1 to enable \($0.unlocks)." }
+            throw GoogleAPIError.invalidConfiguration(
+                reason: "Tool '\(name)' modifies Play Store state and is disabled. \(fixes.joined(separator: " "))")
+        }
+        return try await spec.handler(ToolArguments(arguments, defaultPackageName: defaultPackageName), clientProvider)
+    }
+
+    /// Dispatches one `tools/call` request with only the ordinary write switch considered.
     static func call(
         name: String,
         arguments: [String: Value],
@@ -49,20 +76,9 @@ enum PlayTools {
         defaultPackageName: String? = nil,
         clientProvider: @escaping ClientProvider
     ) async throws -> CallTool.Result {
-        guard let spec = specs(writesEnabled: writesEnabled).first(where: { $0.name == name }) else {
-            // Distinguish "gated off" from "does not exist" — otherwise a user who forgot the
-            // env var sees the same message as one who typo'd a tool name.
-            if allSpecs.contains(where: { $0.name == name }) {
-                throw GoogleAPIError.invalidConfiguration(
-                    reason: """
-                        Tool '\(name)' modifies Play Store state and is disabled. Set \
-                        GOOGLE_PLAY_ENABLE_WRITES=1 to enable the write tools.
-                        """
-                )
-            }
-            throw GoogleAPIError.invalidConfiguration(reason: "Unknown tool '\(name)'.")
-        }
-        return try await spec.handler(ToolArguments(arguments, defaultPackageName: defaultPackageName), clientProvider)
+        try await call(
+            name: name, arguments: arguments, capabilities: capabilities(writesEnabled: writesEnabled),
+            defaultPackageName: defaultPackageName, clientProvider: clientProvider)
     }
 
     // MARK: - Read tools
@@ -88,11 +104,19 @@ enum PlayTools {
 
     /// Optional in the schema so a configured `GOOGLE_PLAY_PACKAGE_NAME` can stand in for it;
     /// ``ToolArguments/packageName()`` still fails clearly when neither is present.
-    private static let packageArgument = ToolArgument.string(
+    static let packageArgument = ToolArgument.string(
         "packageName",
         "The app's package name, e.g. com.example.app. Optional when the server has GOOGLE_PLAY_PACKAGE_NAME set.")
 
-    static let readSpecs: [ToolSpec] = [
+    /// Every read tool: releases and reviews, release artifacts and device tooling, store presence,
+    /// the product catalog, purchases and orders, developer account users, Android vitals, then the
+    /// raw read passthrough.
+    static let readSpecs: [ToolSpec] =
+        releaseSpecs + artifactReadSpecs + storeReadSpecs + monetizationReadSpecs + purchaseReadSpecs + accountReadSpecs
+        + vitalsSpecs + rawSpecs
+
+    /// Read tools over the Play Developer API: tracks, artifacts, reviews, and edit validation.
+    static let releaseSpecs: [ToolSpec] = [
         ToolSpec(
             name: "play_release_overview",
             description: """
@@ -142,7 +166,8 @@ enum PlayTools {
                 staged-rollout fraction, release name, and release notes. Reads from one throwaway edit \
                 that is deleted afterwards. Use it when only one track matters, such as reading a rollout \
                 before and after changing it; for every track plus the uploaded artifacts, call \
-                play_release_overview once instead.
+                play_release_overview once instead. For whether a release is in review, approved, or \
+                published, play_list_track_releases answers without opening an edit.
                 """,
             arguments: [
                 packageArgument,
@@ -281,7 +306,16 @@ enum PlayTools {
     private static let trackArgument = ToolArgument.string(
         "track", "Track name: internal, alpha, beta, or production.", required: true)
 
-    static let writeSpecs: [ToolSpec] = [
+    /// Every write tool: releases, rollouts, replies, and Data safety, then release artifacts and
+    /// device tooling, then store presence, then the product catalog, then purchases and orders
+    /// (which also need ``Capability/purchaseWrites``), then account administration (which also
+    /// needs ``Capability/accountAdmin``).
+    static let writeSpecs: [ToolSpec] =
+        releaseWriteSpecs + artifactWriteSpecs + storeWriteSpecs + monetizationWriteSpecs + purchaseWriteSpecs
+        + accountWriteSpecs
+
+    /// Write tools for releases, rollouts, review replies, and the Data safety declaration.
+    static let releaseWriteSpecs: [ToolSpec] = [
         ToolSpec(
             name: "play_upload_and_release",
             description: """
@@ -499,27 +533,51 @@ enum PlayTools {
         ToolSpec(
             name: "play_upload_data_safety_labels",
             description: """
-                Upload a Data safety (Safety Labels) declaration from Play-format CSV content. \
-                Write-only: the Play API cannot read back the current declaration or tell a published \
-                one from a draft, so verify the result in the Play Console.
+                Submit the app's Data safety (Safety Labels) declaration from a Play-format CSV: pass \
+                csvPath (a local UTF-8 file of at most \(GooglePlayClient.dataSafetyCSVByteLimit) bytes) or \
+                safetyLabelsCSV (the CSV text), not both. It REPLACES the whole current declaration and \
+                applies immediately, with no edit or commit. Write-only: the Play API cannot read the \
+                declaration back or tell a published one from a draft, so verify the result in the Play \
+                Console. Confirm with the user before calling.
                 """,
             arguments: [
                 packageArgument,
-                .string("safetyLabelsCSV", "The full CSV content of the Safety Labels declaration.", required: true),
+                .string("csvPath", "Absolute path to the Safety Labels CSV file exported from or shaped like Play's template."),
+                .string("safetyLabelsCSV", "The full CSV content of the Safety Labels declaration, instead of csvPath."),
             ],
             isReadOnly: false
         ) { arguments, client in
             let packageName = try arguments.packageName()
-            try await client().uploadDataSafetyLabels(
-                packageName: packageName,
-                safetyLabelsCSV: try arguments.require("safetyLabelsCSV")
-            )
+            let path = arguments.string("csvPath")
+            let inline = arguments.string("safetyLabelsCSV")
+            let byteCount: Int
+            switch (path, inline) {
+            case (let path?, nil):
+                let csv = try GooglePlayClient.dataSafetyCSV(at: URL(fileURLWithPath: path))
+                byteCount = csv.utf8.count
+                try await client().uploadDataSafetyLabels(packageName: packageName, safetyLabelsCSV: csv)
+            case (nil, let csv?):
+                byteCount = csv.utf8.count
+                guard byteCount <= GooglePlayClient.dataSafetyCSVByteLimit else {
+                    throw GoogleAPIError.invalidConfiguration(
+                        reason: "safetyLabelsCSV is \(byteCount) bytes; the limit is \(GooglePlayClient.dataSafetyCSVByteLimit).")
+                }
+                try await client().uploadDataSafetyLabels(packageName: packageName, safetyLabelsCSV: csv)
+            case (.some, .some):
+                throw GoogleAPIError.invalidConfiguration(reason: "Pass csvPath or safetyLabelsCSV, not both.")
+            case (nil, nil):
+                throw GoogleAPIError.invalidConfiguration(
+                    reason: "Missing required argument: pass csvPath (a CSV file) or safetyLabelsCSV (the CSV text).")
+            }
             return try .rendered(
                 """
-                Safety Labels uploaded for \(packageName). The API returns no confirmation of \
-                the resulting state — verify the Data safety section in the Play Console.
+                Safety Labels uploaded for \(packageName) (\(byteCount) bytes, from \(path == nil ? "safetyLabelsCSV" : "csvPath")); \
+                they replace the previous declaration. The API returns no confirmation of the resulting \
+                state — verify the Data safety section in the Play Console.
                 """,
-                structured: ToolOutput.DataSafetyUpload(packageName: packageName, uploaded: true, verifiable: false))
+                structured: ToolOutput.DataSafetyUpload(
+                    packageName: packageName, uploaded: true, verifiable: false,
+                    source: path == nil ? "safetyLabelsCSV" : "csvPath", byteCount: byteCount))
         },
     ]
 

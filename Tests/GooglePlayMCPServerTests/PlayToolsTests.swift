@@ -35,12 +35,60 @@ struct PlayToolCatalogTests {
         #expect(advertised.count == PlayTools.readSpecs.count)
     }
 
-    @Test("enabling writes advertises every tool")
+    @Test("enabling writes advertises every tool except those that also need the purchase or account switch")
     func writeToolsAppearWhenEnabled() {
         let advertised = PlayTools.specs(writesEnabled: true).map(\.name)
 
         #expect(advertised.contains("play_upload_and_release"))
-        #expect(advertised.count == PlayTools.allSpecs.count)
+        let purchaseOnly = PlayTools.allSpecs.filter { $0.requiredCapabilities.contains(.purchaseWrites) }
+        let accountOnly = PlayTools.allSpecs.filter { $0.requiredCapabilities.contains(.accountAdmin) }
+        #expect(!purchaseOnly.isEmpty)
+        #expect(!accountOnly.isEmpty)
+        #expect(advertised.count == PlayTools.allSpecs.count - purchaseOnly.count - accountOnly.count)
+        #expect(PlayTools.specs(enabled: Set(PlayTools.Capability.allCases)).count == PlayTools.allSpecs.count)
+    }
+
+    @Test("every write tool needs the write switch, and read tools need no switch")
+    func requiredCapabilitiesFollowReadOnly() {
+        for spec in PlayTools.readSpecs {
+            #expect(spec.requiredCapabilities.isEmpty, "\(spec.name) should need no switch")
+        }
+        for spec in PlayTools.writeSpecs {
+            #expect(spec.requiredCapabilities.contains(.writes), "\(spec.name) should need the write switch")
+        }
+    }
+
+    @Test(
+        "each switch accepts the usual truthy spellings and nothing else",
+        arguments: PlayTools.Capability.allCases)
+    func capabilityParsing(capability: PlayTools.Capability) {
+        for value in ["1", "true", "TRUE", "yes", "Yes"] {
+            #expect(PlayTools.enabledCapabilities([capability.environmentVariable: value]) == [capability])
+        }
+        for value in ["0", "false", "", "no", "on", "2"] {
+            #expect(PlayTools.enabledCapabilities([capability.environmentVariable: value]).isEmpty)
+        }
+        #expect(PlayTools.enabledCapabilities([:]).isEmpty)
+    }
+
+    @Test("both switches parse together, and the purchase switch alone does not turn on writes")
+    func capabilitiesTogether() {
+        let both = PlayTools.enabledCapabilities([
+            "GOOGLE_PLAY_ENABLE_WRITES": "1", "GOOGLE_PLAY_ENABLE_PURCHASE_WRITES": "true",
+        ])
+        #expect(both == [.writes, .purchaseWrites])
+        let purchaseOnly = ["GOOGLE_PLAY_ENABLE_PURCHASE_WRITES": "1"]
+        #expect(PlayTools.enabledCapabilities(purchaseOnly) == [.purchaseWrites])
+        #expect(PlayTools.writesEnabled(purchaseOnly) == false)
+        let accountOnly = ["GOOGLE_PLAY_ENABLE_ACCOUNT_ADMIN": "yes"]
+        #expect(PlayTools.enabledCapabilities(accountOnly) == [.accountAdmin])
+        #expect(PlayTools.writesEnabled(accountOnly) == false)
+        let all = PlayTools.enabledCapabilities([
+            "GOOGLE_PLAY_ENABLE_WRITES": "1", "GOOGLE_PLAY_ENABLE_PURCHASE_WRITES": "1", "GOOGLE_PLAY_ENABLE_ACCOUNT_ADMIN": "TRUE",
+        ])
+        #expect(all == [.writes, .purchaseWrites, .accountAdmin])
+        let advertised = PlayTools.specs(enabled: PlayTools.enabledCapabilities(purchaseOnly))
+        #expect(!advertised.contains { !$0.isReadOnly })
     }
 
     @Test(
@@ -64,12 +112,20 @@ struct PlayToolCatalogTests {
         #expect(Set(names).count == names.count)
     }
 
-    @Test("every tool accepts packageName, optional in the schema so GOOGLE_PLAY_PACKAGE_NAME can default it")
+    @Test(
+        "every app tool accepts packageName, optional in the schema so GOOGLE_PLAY_PACKAGE_NAME can default it; account tools take none"
+    )
     func schemaDeclaresPackageName() throws {
+        let accountScoped: Set<String> = ["play_list_users", "play_manage_user"]
         for spec in PlayTools.allSpecs {
             guard case .object(let root) = spec.tool.inputSchema, case .object(let properties)? = root["properties"]
             else {
                 Issue.record("\(spec.name) has no properties")
+                continue
+            }
+            if accountScoped.contains(spec.name) {
+                #expect(properties["packageName"] == nil, "\(spec.name) acts on a developer account, not an app")
+                #expect(properties["developerId"] != nil, "\(spec.name) should take developerId")
                 continue
             }
             #expect(properties["packageName"] != nil, "\(spec.name) should accept packageName")

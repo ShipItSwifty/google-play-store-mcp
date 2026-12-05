@@ -53,6 +53,8 @@ let package = Package(
             name: "GooglePlayKit",
             dependencies: [
                 "GoogleAuthKit",
+                // SHA-256 of downloaded files.
+                .product(name: "Crypto", package: "swift-crypto"),
                 .product(name: "Logging", package: "swift-log"),
             ]
         ),

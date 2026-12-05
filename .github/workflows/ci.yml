@@ -17,6 +17,7 @@ jobs:
   lint:
     name: Format Lint
     runs-on: macos-26
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
         with:
@@ -35,6 +36,7 @@ jobs:
     name: Build & Test (macOS)
     needs: lint
     runs-on: macos-26
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v7
         with:
@@ -91,6 +93,7 @@ jobs:
     name: Build & Test (Linux)
     needs: lint
     runs-on: ubuntu-24.04
+    timeout-minutes: 20
     container:
       image: swift:6.3-noble
     steps:

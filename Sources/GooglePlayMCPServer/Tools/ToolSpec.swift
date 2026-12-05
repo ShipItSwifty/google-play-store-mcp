@@ -62,8 +62,13 @@ struct ToolArgument: Sendable {
             minimum: minimum.map { Double($0) }, maximum: maximum.map { Double($0) })
     }
 
-    static func stringArray(_ name: String, _ description: String) -> ToolArgument {
-        ToolArgument(name: name, kind: .stringArray, description: description, isRequired: false)
+    /// - Parameter allowedValues: The only values each item may take, advertised as the items'
+    ///   `enum`.
+    static func stringArray(
+        _ name: String, _ description: String, required: Bool = false, allowedValues: [String]? = nil
+    ) -> ToolArgument {
+        ToolArgument(
+            name: name, kind: .stringArray, description: description, isRequired: required, allowedValues: allowedValues)
     }
 
     static func number(
@@ -83,12 +88,16 @@ struct ToolArgument: Sendable {
         var property: [String: Value] = ["description": .string(description)]
         if kind == .stringArray {
             property["type"] = .string("array")
-            property["items"] = .object(["type": .string("string")])
+            var items: [String: Value] = ["type": .string("string")]
+            if let allowedValues {
+                items["enum"] = .array(allowedValues.map { Value.string($0) })
+            }
+            property["items"] = .object(items)
         } else {
             property["type"] = .string(kind.rawValue)
-        }
-        if let allowedValues {
-            property["enum"] = .array(allowedValues.map { Value.string($0) })
+            if let allowedValues {
+                property["enum"] = .array(allowedValues.map { Value.string($0) })
+            }
         }
         let bounds: [(String, Double?)] = [
             ("minimum", minimum), ("maximum", maximum),
@@ -121,14 +130,35 @@ struct ToolArguments: Sendable {
     /// An explicit argument always wins, so an agent can still reach a second app in a session
     /// configured for the first.
     func packageName() throws -> String {
-        if let explicit = string("packageName") { return explicit }
-        if let defaultPackageName { return defaultPackageName }
+        if let explicit = string("packageName") { return try Self.validatedPackageName(explicit) }
+        if let defaultPackageName { return try Self.validatedPackageName(defaultPackageName) }
         throw GoogleAPIError.invalidConfiguration(
             reason: """
                 Missing required argument 'packageName'. Pass it, or set GOOGLE_PLAY_PACKAGE_NAME in the \
                 server's environment to default it.
                 """
         )
+    }
+
+    /// Whether `value` holds only what an Android application ID can: ASCII letters, digits,
+    /// underscores, and dots.
+    static func isValidPackageName(_ value: String) -> Bool {
+        !value.isEmpty
+            && value.unicodeScalars.allSatisfy { scalar in
+                scalar.isASCII && (scalar.properties.isAlphabetic || ("0"..."9").contains(scalar) || scalar == "_" || scalar == ".")
+            }
+    }
+
+    /// `value`, or a failure when it is not a package name.
+    ///
+    /// Package names are interpolated into request paths, so one carrying `/`, `?`, or `..` would
+    /// address a different resource than the tool names.
+    static func validatedPackageName(_ value: String) throws -> String {
+        guard isValidPackageName(value) else {
+            throw GoogleAPIError.invalidConfiguration(
+                reason: "'\(value)' is not a valid Android package name. Expected something like com.example.app.")
+        }
+        return value
     }
 
     /// A required string argument.
@@ -140,6 +170,17 @@ struct ToolArguments: Sendable {
             throw GoogleAPIError.invalidConfiguration(reason: "Missing required argument '\(key)'.")
         }
         return value
+    }
+
+    /// The names of the arguments the call gave a value: not `null`, and not an empty string,
+    /// which ``string(_:)`` reads as absent too.
+    var suppliedKeys: Set<String> {
+        Set(
+            values.compactMap { key, value in
+                if value.isNull { return nil }
+                if let text = value.stringValue, text.isEmpty { return nil }
+                return key
+            })
     }
 
     /// An optional string argument. Empty strings read as absent.
@@ -187,6 +228,29 @@ struct ToolArguments: Sendable {
             throw GoogleAPIError.invalidConfiguration(reason: "Argument '\(key)' must be a whole number, got \(value).")
         }
         return integer
+    }
+
+    /// An optional whole-number argument that must fall in `range`, or `defaultValue` when absent.
+    ///
+    /// Unlike ``int(_:default:max:)``, an out-of-range value fails the call instead of being
+    /// clamped, so the agent learns the bound rather than silently getting a different window.
+    func boundedInt(_ key: String, default defaultValue: Int, in range: ClosedRange<Int>) throws -> Int {
+        guard let value = try optionalInt(key) else { return defaultValue }
+        guard range.contains(value) else {
+            throw GoogleAPIError.invalidConfiguration(
+                reason: "Argument '\(key)' must be between \(range.lowerBound) and \(range.upperBound), got \(value).")
+        }
+        return value
+    }
+
+    /// An optional string argument restricted to `allowed`, the same list the schema advertises.
+    func choice(_ key: String, from allowed: [String]) throws -> String? {
+        guard let value = string(key) else { return nil }
+        guard allowed.contains(value) else {
+            throw GoogleAPIError.invalidConfiguration(
+                reason: "Invalid \(key) '\(value)'. Expected one of: \(allowed.joined(separator: ", ")).")
+        }
+        return value
     }
 
     /// An optional boolean argument. Hosts that stringify values may send `"true"` / `"false"`.
@@ -255,14 +319,20 @@ struct ToolSpec: Sendable {
     /// Whether the tool only reads. Advertised to the host as `readOnlyHint`, which is what lets
     /// a client auto-approve a lookup instead of prompting for every call.
     let isReadOnly: Bool
+    /// The switches that must all be on for the tool to be advertised or served. A tool that is
+    /// not read-only always needs ``PlayTools/Capability/writes``.
+    let requiredCapabilities: Set<PlayTools.Capability>
     let handler: Handler
 
+    /// - Parameter requires: Switches the tool needs on top of the write switch every non-read-only
+    ///   tool needs, such as ``PlayTools/Capability/purchaseWrites``.
     init(
         name: String,
         description: String,
         arguments: [ToolArgument] = [],
         title: String? = nil,
         isReadOnly: Bool = true,
+        requires: Set<PlayTools.Capability> = [],
         handler: @escaping Handler
     ) {
         self.name = name
@@ -270,6 +340,7 @@ struct ToolSpec: Sendable {
         self.description = description
         self.arguments = arguments
         self.isReadOnly = isReadOnly
+        self.requiredCapabilities = isReadOnly ? requires : requires.union([.writes])
         self.handler = handler
     }
 
