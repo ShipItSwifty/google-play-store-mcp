@@ -71,7 +71,8 @@ extension PlayTools {
                 Query one Android vitals metric set over the last N days Google has data for, \
                 optionally for one versionCode and broken down by one dimension (e.g. versionCode, \
                 deviceModel, apiLevel, countryCode). Metric sets: crashRate, anrRate, slowStartRate \
-                (always split by startType), slowRenderingRate (games only), excessiveWakeupRate, \
+                (always split by startType), slowRenderingRate (only for apps categorised as games; \
+                Google refuses it with a 403 for any other app), excessiveWakeupRate, \
                 stuckBackgroundWakelockRate, lmkRate (low-memory kills), bitmapMemoryUsage, \
                 anonRssAndSwapMemoryUsage, errorCount (always split by reportType). Not every \
                 dimension applies to every set: memory sets add processName and appState, errorCount \

@@ -44,7 +44,7 @@ values without parsing it.
 | `play_list_images` | read | mocked only | One language's images (id, preview URL, sha256), for one image type or all |
 | `play_get_track_audience` | read | mocked only | A track's tester Google Groups and country availability, in one edit |
 | `play_vitals_overview` | read | mocked only | Crash and ANR rates (plus user-perceived variants and daily users) over the last N days with data, optionally for one `versionCode` |
-| `play_query_vitals_metric` | read | mocked only | One vitals metric set (crash, ANR, slow start, slow rendering, wakeups, wakelocks, low-memory kills, bitmap and anon RSS memory, error counts), optionally broken down by a `dimension` |
+| `play_query_vitals_metric` | read | mocked only | One vitals metric set (crash, ANR, slow start, slow rendering, wakeups, wakelocks, low-memory kills, bitmap and anon RSS memory, error counts), optionally broken down by a `dimension`. Slow rendering (`slowRenderingRate`) is available only for apps categorised as games |
 | `play_list_error_issues` | read | mocked only | Crash and ANR clusters, filtered by `errorType` and `versionCode`, by report count or affected users |
 | `play_list_error_reports` | read | mocked only | Individual reports with stack traces for one issue; each trace cut at 6,000 characters |
 | `play_list_vitals_anomalies` | read | mocked only | Regressions Google's anomaly detection flagged, optionally within the last N days |
@@ -140,7 +140,9 @@ signing are `POST` or `PATCH` and never retried; removing a user or a grant is a
 The vitals tools call the **Play Developer Reporting API**
 (`playdeveloperreporting.googleapis.com`, scope `playdeveloperreporting`), which must be enabled
 in the service account's Cloud project; see [Server setup](server-setup.md#service-account-setup).
-A `403` from it comes back with that guidance.
+A `403` from it comes back with that guidance, except Google's refusal of a resource offered only
+to games (`… resource is only accessible to games`): `slowRenderingRate` is available only for
+apps categorised as games, and that refusal says so instead of suggesting a setup change.
 
 - Daily vitals are measured in `America/Los_Angeles` days, the only zone Google supports for them,
   and lag by a day or two. Each timeline tool first reads the metric set's freshness and ends the

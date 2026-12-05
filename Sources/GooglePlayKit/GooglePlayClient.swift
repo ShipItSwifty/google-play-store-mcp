@@ -517,11 +517,21 @@ public struct GooglePlayClient: Sendable {
     ///
     /// A `403` from the Reporting API almost always means setup rather than a bug: the API is not
     /// enabled for the service account's Cloud project, the account lacks Play Console access to
-    /// the app's quality data, or the token was minted without the reporting scope.
+    /// the app's quality data, or the token was minted without the reporting scope. The exception
+    /// is a resource Google offers only to games, which it refuses for any other app however the
+    /// setup is done; that refusal says so instead.
     static func withReportingGuidance(_ error: GoogleAPIError) -> GoogleAPIError {
         guard case .apiError(let status, let body) = error else { return error }
+        let message = googleMessage(from: body)
+        let gamesOnly = message.lowercased().contains(reportingGamesOnlyMarker)
         let guidance: String
         switch status {
+        case 401 where gamesOnly, 403 where gamesOnly:
+            guidance = """
+                Google offers this metric set only for apps categorised as games in Play Console, so \
+                it cannot be read for this app. This is not a setup problem; the other metric sets \
+                are unaffected.
+                """
         case 401, 403:
             guidance = """
                 The Play Developer Reporting API refused the request. Check that the Google Play \
@@ -540,8 +550,12 @@ public struct GooglePlayClient: Sendable {
         default:
             return error
         }
-        return .apiError(statusCode: status, body: "\(googleMessage(from: body)) — \(guidance)")
+        return .apiError(statusCode: status, body: "\(message) — \(guidance)")
     }
+
+    /// The stable part of Google's refusal of a Reporting API resource offered only to games,
+    /// such as `slowRenderingRateMetricSet resource is only accessible to games`, lowercased.
+    static let reportingGamesOnlyMarker = "only accessible to games"
 
     /// Google's `error.message` (and `error.status`) from its JSON error envelope, or the raw
     /// body when it is not one.
