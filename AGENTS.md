@@ -61,6 +61,21 @@ Extracted from [ShipItSwifty](https://github.com/ShipItSwifty/shipitswifty), whi
     `ToolArguments.double`, `optionalInt`, and `bool`, which throw on a malformed value. Reading a
     malformed `userFraction` as absent once meant a staged release could ship to every user.
 
+
+## MCP SDK and protocol
+
+- **The MCP SDK is vendored** at `Vendor/swift-sdk` (upstream 0.12.1 plus local patches) and built
+  as the internal `GooglePlayMCPSDK` target; import that, not `MCP`. The patches add server
+  support for the `2026-07-28` revision and decode the object-valued experimental capabilities
+  that Codex sends. `Vendor/swift-sdk/README.md` lists every local change. Return to upstream
+  once a release carries both.
+- **The server answers both protocol eras.** `GooglePlayMCP.makeServer` is the one registration
+  the executable and the wire tests share. `ModernProtocolTests` drives it over an in-memory
+  transport: discovery, direct calls without a handshake, version and metadata errors, the
+  legacy handshake, and the write gate as a client sees it.
+- **A cancelled tool call gets no result.** The `CallTool` handler rethrows `CancellationError`
+  instead of turning it into a tool error.
+
 ## Adding an MCP tool
 
 1. Add a `ToolSpec` to `PlayTools.readSpecs` or `PlayTools.writeSpecs` in
@@ -81,7 +96,8 @@ Extracted from [ShipItSwifty](https://github.com/ShipItSwifty/shipitswifty), whi
 6. Update the tool table in `guides/tools.md`.
 7. If the tool changes how an agent should sequence calls, update `GooglePlayMCP.instructions`
    in `Entry.swift` (a test checks that every `play_*` name it mentions exists) and any skill
-   under `plugins/google-play-store/skills/` that should use it.
+   under `plugins/google-play-store/skills/` that should use it (`scripts/check-plugin.py` fails
+   on a skill that names a tool the catalog lacks; it reads every file in `Tools/`).
 
 ## API limitations worth knowing before promising anything
 
@@ -103,12 +119,11 @@ swift test --enable-code-coverage --no-parallel
 scripts/coverage-gate.sh
 xcrun swift-format lint --recursive --strict --configuration .swift-format Sources Tests
 
-# MCP smoke test — should list read tools only.
+python3 scripts/check-plugin.py
+
+# MCP smoke test — both protocol eras against the real binary; lists read tools only.
 swift build --product google-play-store-mcp
-{ printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"ci","version":"1"}}}'
-  printf '%s\n' '{"jsonrpc":"2.0","id":2,"method":"tools/list"}'
-  sleep 3
-} | .build/debug/google-play-store-mcp
+python3 scripts/smoke-mcp.py "$(swift build --show-bin-path)/google-play-store-mcp"
 ```
 
 ## Vetting a release against a real account

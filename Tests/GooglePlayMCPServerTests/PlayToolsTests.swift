@@ -1,7 +1,7 @@
 import Foundation
 import GoogleAuthKit
 import GooglePlayKit
-import MCP
+import GooglePlayMCPSDK
 import Testing
 
 @testable import GooglePlayMCPServer

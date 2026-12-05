@@ -8,19 +8,18 @@ swift build
 swift test --enable-code-coverage --no-parallel
 scripts/coverage-gate.sh
 scripts/check-library-consumer.sh
+python3 scripts/check-plugin.py
 xcrun swift-format lint --recursive --strict --configuration .swift-format Sources Tests
 ```
 
 ## Smoke test
 
-Drive the server over stdio (it should list read tools only):
+Drive the built binary over stdio through both protocol eras, `2026-07-28` and the legacy
+`initialize` handshake. It needs no credentials and should list read tools only:
 
 ```bash
 swift build --product google-play-store-mcp
-{ printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"ci","version":"1"}}}'
-  printf '%s\n' '{"jsonrpc":"2.0","id":2,"method":"tools/list"}'
-  sleep 3
-} | .build/debug/google-play-store-mcp
+python3 scripts/smoke-mcp.py "$(swift build --show-bin-path)/google-play-store-mcp"
 ```
 
 For interactive poking, the MCP Inspector works too:

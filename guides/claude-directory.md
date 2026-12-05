@@ -42,47 +42,39 @@ reviewer hold. A future bundled distribution needs supported-platform artifacts,
 
 Source: [Submit your plugin](https://claude.com/docs/plugins/submit).
 
-## MCP 2.0 status
+## Protocol support
 
-The stable specification is **2026-07-28**; it has already shipped. Claude's
-[plugin announcement](https://claude.com/blog/build-plugins-for-claude) says Claude supports it.
-The released SDK in `Package.swift` still advertises a latest protocol of `2025-11-25` and uses
-`initialize`. This server therefore does **not** implement MCP 2.0 today. The submission
-checklist does not make MCP 2.0 a prerequisite for a local plugin bundle.
+The server accepts self-contained `2026-07-28` requests with no handshake. Every
+modern request must include `params._meta` with:
 
-Upstream's latest published Swift SDK is currently
-[0.12.1](https://github.com/modelcontextprotocol/swift-sdk/releases), released May 7, 2026.
-Its release does not supply the modern request lifecycle. A stateless HTTP transport by itself
-does not implement the 2026 protocol.
+```json
+{
+  "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+  "io.modelcontextprotocol/clientCapabilities": {}
+}
+```
 
-The package uses the official SDK 0.12.1 through SemVer. Until upstream
-[#276](https://github.com/modelcontextprotocol/swift-sdk/pull/276) supplies arbitrary JSON
-experimental capabilities, `CapabilityCompatibleTransport` filters non-string experimental
-values from initialization. This server does not use experimental client capabilities; standard
-capabilities and tool messages pass through. Wire regression tests cover Codex initialization.
-This avoids a revision dependency, which SwiftPM rejects when a consumer installs the libraries
-through a version tag.
+`server/discover` reports supported versions, capabilities, instructions, and
+identity metadata. Ordinary modern results have `resultType: "complete"`;
+cacheable results use `ttlMs: 0` and `cacheScope: "private"` as conservative
+defaults, because the advertised catalog depends on the configured write gate.
+Older clients continue to use `initialize` and their existing response shapes.
+Strict legacy clients must wait for initialization to complete. An unsupported
+version answers with `-32022` and the versions the server does support.
 
-## Protocol migration work
+Upstream's latest published Swift SDK,
+[0.12.1](https://github.com/modelcontextprotocol/swift-sdk/releases), implements
+the `initialize`-based revisions only. The package therefore builds a patched copy
+of that SDK from `Vendor/swift-sdk` as an internal target; see
+[the vendor notes](../Vendor/swift-sdk/README.md) for the scope of the changes.
+It also decodes the object-valued experimental capabilities some hosts send
+during initialization. A vendored target, unlike a branch or revision dependency,
+keeps the libraries installable through a version tag. Return to the upstream SDK
+once a release serves both protocol eras.
 
-Upgrade the SDK when it supports both protocol eras, then adapt `Entry.swift` and its wire tests:
-
-| Area | Required work |
-|---|---|
-| Lifecycle | Accept modern requests without `initialize`; validate per-request protocol version and client capabilities in `_meta`. Preserve legacy handshakes for existing clients. |
-| Discovery | Implement `server/discover` with supported versions, capabilities, identity, and instructions. |
-| Results | Emit `resultType: "complete"` on modern results, including errors returned as tool results. |
-| Catalog | Supply `ttlMs` and `cacheScope`, retain deterministic ordering, and account for the configured write gate. |
-| Errors | Use the modern version/capability errors, including `-32022` for unsupported protocol versions. |
-| Verification | Exercise discovery, direct tool calls without a handshake, metadata validation, unsupported versions, and legacy clients. |
-
-Source: [2026-07-28 changes](https://modelcontextprotocol.io/specification/2026-07-28/changelog)
-and [version compatibility](https://github.com/modelcontextprotocol/modelcontextprotocol/blob/main/docs/specification/2026-07-28/basic/versioning.mdx).
-
-Stdio remains supported. HTTP is needed for hosted access from chat, not for the protocol upgrade
-itself. Existing `GoogleAuthKit`, `GooglePlayKit`, structured outputs, and the cached client can
-remain the application layer. Keep edit cleanup and the write gate intact through migration.
-MCP Apps and Enterprise Managed Auth are optional extensions, not submission requirements.
+The server advertises tools only: no resources, prompts, subscriptions,
+elicitation, MCP Apps, Tasks, or other extensions. Stdio is the only transport.
+HTTP is needed for hosted access from chat, not for the protocol revision itself.
 
 ## Hosted connector work
 

@@ -6,7 +6,8 @@ check_dir=$(mktemp -d)
 trap 'rm -rf "$check_dir"' EXIT
 mkdir -p "$check_dir/package" "$check_dir/consumer/Sources/Consumer"
 cp "$repo_dir/Package.swift" "$check_dir/package/"
-cp -R "$repo_dir/Sources" "$repo_dir/Tests" "$check_dir/package/"
+# Vendor holds the MCP SDK target the manifest builds from source.
+cp -R "$repo_dir/Sources" "$repo_dir/Tests" "$repo_dir/Vendor" "$check_dir/package/"
 git -C "$check_dir/package" init -q
 git -C "$check_dir/package" add .
 git -C "$check_dir/package" -c user.name='Library Consumer Check' -c user.email='consumer-check@localhost' \
