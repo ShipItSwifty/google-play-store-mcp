@@ -11,8 +11,10 @@ Claude Code, published by ShipItSwifty and owned by Arjang Consulting LLC.
    Console permissions, the key file, and every action taken with them, including actions an AI
    agent takes on your behalf. Use the least access you need and keep write tools off unless you
    need them.
-3. **Changes to Play state.** Write tools publish releases, change or halt rollouts, and upload
-   Data safety declarations on your real app. Review what an agent proposes before approving it.
+3. **Changes to Play state.** Write tools publish releases, change or halt rollouts, upload
+   Data safety declarations, change store listings, the product catalog and prices, refund orders
+   and change purchases, and change account users and app signing on your real app. Review what an
+   agent proposes before approving it.
 4. **Google's terms.** You must comply with the Google Play Developer Distribution Agreement,
    the Google Play Developer API terms, and Google's other applicable policies. Use of the
    Play API is subject to Google's quotas and may change or stop without notice.

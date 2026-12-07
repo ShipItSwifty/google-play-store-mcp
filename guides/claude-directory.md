@@ -23,9 +23,11 @@ reviewer hold. A future bundled distribution needs supported-platform artifacts,
 
 ## Submit for review
 
-1. Commit and push the plugin changes to the branch intended for distribution. Set `version` in
+1. Merge the plugin changes to `main`. Set `version` in
    `plugins/google-play-store/.claude-plugin/plugin.json` to the release tag before tagging; the
-   release workflow fails if they differ, because the field pins installed plugins.
+   release workflow fails if they differ, because the field pins installed plugins. The directory
+   submission tracks the last release tag, not `main`, so a change reaches the directory only
+   through a release.
 2. Run `claude plugin validate ./plugins/google-play-store --strict`, and exercise its skills
    in Claude Code with a real account. Local validation checks schema, not directory policy or
    successful Play authentication.
@@ -33,12 +35,16 @@ reviewer hold. A future bundled distribution needs supported-platform artifacts,
    should own the listing, using an eligible paid account and a connected GitHub account with
    push access.
 4. Select **Plugin bundle**; enter `ShipItSwifty/google-play-store-mcp`, path
-   `plugins/google-play-store`, and the chosen branch or tag. The repository must be public
-   before publishing. A branch follows new commits; a tag stays on its commit.
+   `plugins/google-play-store`, and the last release tag as the branch or tag, not `main`. The
+   repository must be public before publishing. A branch follows new commits; a tag stays on its
+   commit.
 5. Run portal **Validate**, resolve blocking findings, then review the listing, data handling,
    contact email, and terms before submitting. The README describes the local process, Google
    endpoints, review data, and optional writes; use that behavior when answering the form.
 6. Follow review feedback and publish the approved version. CLI validation is not approval.
+7. At each release, after the release workflow has published the tag, change **Tracked branch or
+   tag** on the plugin's **Settings** tab in the portal to the new tag, run validation again on
+   it, and publish the update once it passes.
 
 Source: [Submit your plugin](https://claude.com/docs/plugins/submit).
 

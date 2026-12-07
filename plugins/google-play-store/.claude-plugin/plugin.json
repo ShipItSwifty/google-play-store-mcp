@@ -1,20 +1,32 @@
 {
   "name": "google-play-store",
   "displayName": "Google Play Store by ShipItSwifty",
-  "version": "0.2.1",
-  "description": "Inspect Play tracks, staged rollouts, uploaded artifacts, and recent reviews, and drive a staged rollout safely.",
+  "version": "0.3.0",
+  "description": "Inspect Play releases, rollouts, vitals, reviews, store listings, products, and purchases, and drive a staged rollout safely.",
   "author": {
     "name": "ShipItSwifty",
     "url": "https://github.com/ShipItSwifty"
   },
   "homepage": "https://github.com/ShipItSwifty/google-play-store-mcp",
+  "icon": "./.claude-plugin/icon.png",
   "documentationUrl": "https://github.com/ShipItSwifty/google-play-store-mcp/blob/main/guides/server-setup.md",
   "supportUrl": "https://github.com/ShipItSwifty/google-play-store-mcp/issues",
   "privacyPolicyUrl": "https://github.com/ShipItSwifty/google-play-store-mcp/blob/main/guides/privacy.md",
   "termsOfServiceUrl": "https://github.com/ShipItSwifty/google-play-store-mcp/blob/main/guides/terms.md",
   "repository": "https://github.com/ShipItSwifty/google-play-store-mcp",
   "license": "MIT",
-  "keywords": ["android", "google-play", "release", "mcp"],
+  "keywords": ["android", "google-play", "release", "rollout", "vitals", "reviews", "mcp"],
+  "network": {
+    "hosts": [
+      "androidpublisher.googleapis.com",
+      "playdeveloperreporting.googleapis.com",
+      "oauth2.googleapis.com",
+      "googleapis.com",
+      "*.googleapis.com",
+      "googleusercontent.com",
+      "*.googleusercontent.com"
+    ]
+  },
   "userConfig": {
     "service_account_path": {
       "type": "file",

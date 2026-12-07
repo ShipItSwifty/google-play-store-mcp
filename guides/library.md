@@ -4,7 +4,7 @@ Browse the [DocC API reference](https://shipitswifty.github.io/google-play-store
 the release walkthrough and edit lifecycle. The package requires Swift 6.3 and supports Crypto 4.5.2 through 5.x.
 
 ```swift
-.package(url: "https://github.com/ShipItSwifty/google-play-store-mcp.git", from: "0.2.1")
+.package(url: "https://github.com/ShipItSwifty/google-play-store-mcp.git", from: "0.3.0")
 ```
 
 ```swift
