@@ -4,14 +4,13 @@
 
 Read tools are always advertised. Write tools appear only when `GOOGLE_PLAY_ENABLE_WRITES=1` —
 an agent exploring release state should not be one malformed argument away from changing a
-production rollout. The purchase write tools (refunds, cancellations, revocations, deferrals,
-acknowledgements, plan changes, external transactions) also need
-`GOOGLE_PLAY_ENABLE_PURCHASE_WRITES=1`; with only one of the two switches on they are neither
-advertised nor served. See [Purchases and orders](#purchases-and-orders). The account
-administration write tools (developer account users, their per-app permissions, and self-hosted
-Cloud KMS app signing keys) need `GOOGLE_PLAY_ENABLE_WRITES=1` and
-`GOOGLE_PLAY_ENABLE_ACCOUNT_ADMIN=1` in the same way. See
-[Account administration](#account-administration).
+production rollout. That one switch turns on every write tool, including the purchase writes
+(refunds, cancellations, revocations, deferrals, acknowledgements, plan changes, external
+transactions; see [Purchases and orders](#purchases-and-orders)) and account administration
+(developer account users, their per-app permissions, and self-hosted Cloud KMS app signing keys;
+see [Account administration](#account-administration)). What each write can actually change is
+limited by the permissions the service account holds in Play Console (see
+[Server setup](server-setup.md#service-account-setup)).
 
 "Kind" is whether it reads or changes Play state. "Live-verified" is how far it has been
 exercised against a real Play Console account (see [Verification status](#verification-status)).
@@ -21,9 +20,9 @@ On connect, the server also sends the host a short set of **instructions**: star
 store presence tool answers what, which product catalog tool answers what, which release artifact
 tool answers what, use `play_api_get` only
 when no typed tool fits, the Data safety limitation, the purchase read tools (and to look up only the orders or
-purchases the user names), `play_list_users` for a developer account's users, and whether writes,
-purchase writes, and account administration are enabled (including that
-catalog writes are not edit-scoped, and which artifact writes reach users at once). Most hosts fold these into the agent's context, so the agent does not have to learn
+purchases the user names), `play_list_users` for a developer account's users, and whether writes
+are enabled (and, when they are, that catalog writes are not edit-scoped, which artifact writes
+reach users at once, and how to handle purchase and account administration writes). Most hosts fold these into the agent's context, so the agent does not have to learn
 them by failing a call.
 
 Every tool returns a readable text summary **and** the same data as MCP `structuredContent`
@@ -333,13 +332,13 @@ Each Google method in this area is mapped to its tool in [API coverage](#api-cov
 Orders, purchases, voided purchases, and external transactions are **not edit-scoped**, and
 customers' purchase data and money are involved:
 
-- **Two switches.** The five purchase write tools need `GOOGLE_PLAY_ENABLE_WRITES=1` *and*
-  `GOOGLE_PLAY_ENABLE_PURCHASE_WRITES=1`. A call with either off is refused with a message naming
-  the variable that is off, before any request. The plugin's settings never set the second one.
+- **Writes.** The five purchase write tools need `GOOGLE_PLAY_ENABLE_WRITES=1`, like every write
+  tool, and the service account's financial permissions in Play Console (see
+  [Server setup](server-setup.md#service-account-setup)).
 - **Confirmation.** Every purchase write also needs `confirm: true` (except a `defer` with
   `validateOnly: true`, which changes nothing). The refusal names the action and the order or
   purchase, with tokens and ids shortened to a prefix. The model sets this argument itself, so it
-  guards against slips, not misuse; the switches are the safeguard.
+  guards against slips, not misuse; the service account's permissions are the safeguard.
 - **One per call, never retried.** Each write addresses one order, purchase, or transaction, and
   is a `POST` sent once.
 - **Personal data.** Reads return states, products, times, prices, and the buyer's country. They
@@ -377,11 +376,9 @@ Users and permission grants belong to the developer account, not to one app, and
 the developer account id (the number after `/developers/` in a Play Console URL; digits only) and
 the user's email address. None of it is edit-scoped: a change applies when Google accepts it.
 
-- **Two switches.** `play_manage_user`, `play_manage_user_grant`, and `play_manage_app_signing`
-  need `GOOGLE_PLAY_ENABLE_WRITES=1` *and* `GOOGLE_PLAY_ENABLE_ACCOUNT_ADMIN=1`. With either off
-  they are neither advertised nor served, and a call is refused naming the variable that is off,
-  before any request. The purchase switch has no effect on them. The plugin's settings never set
-  `GOOGLE_PLAY_ENABLE_ACCOUNT_ADMIN`. `play_list_users` is a read and needs no switch.
+- **Writes.** `play_manage_user`, `play_manage_user_grant`, and `play_manage_app_signing` need
+  `GOOGLE_PLAY_ENABLE_WRITES=1`, like every write tool, and the matching Play Console permission
+  (see [Server setup](server-setup.md#service-account-setup)). `play_list_users` is a read.
 - **Confirmation.** Every call also needs `confirm: true`. The refusal names the email address or
   app and the exact change (for example the full new permission list, and a warning when it
   includes admin: `CAN_MANAGE_PERMISSIONS_GLOBAL` or, on one app, `CAN_MANAGE_PERMISSIONS`).
@@ -609,7 +606,7 @@ tool exists (`edits.details.update`, `edits.testers.patch`, `edits.tracks.patch`
 | `androidpublisher.grants.create` | `play_manage_user_grant` `grant` |
 | `androidpublisher.grants.delete` | `play_manage_user_grant` `revoke` |
 | `androidpublisher.grants.patch` | `play_manage_user_grant` `update` (update mask `appLevelPermissions`) |
-| `androidpublisher.users.create` | `play_manage_user` `invite` (both write switches and `confirm`) |
+| `androidpublisher.users.create` | `play_manage_user` `invite` (writes and `confirm`) |
 | `androidpublisher.users.delete` | `play_manage_user` `remove` |
 | `androidpublisher.users.list` | `play_list_users` |
 | `androidpublisher.users.patch` | `play_manage_user` `update`: account-wide permissions and expiry, update mask from the arguments given |
@@ -691,6 +688,6 @@ six `appstoreappsreview` methods are `POST`s and cannot be reached.
 - "Deactivate the winter offer on premium_monthly's monthly base plan." (needs writes; applies immediately)
 - "What happened to order GPA.1234-5678-9012-34567, and was it refunded?"
 - "Which purchases were refunded or charged back in the last week, and why?"
-- "Refund order GPA.1234-5678-9012-34567 and revoke access." (needs both write switches; the agent should confirm first)
+- "Refund order GPA.1234-5678-9012-34567 and revoke access." (needs writes; the agent should confirm first)
 - "Who has access to developer account 1234567890123456789, and who can release to production?"
-- "Give user@example.com reply-to-reviews access on com.example.app." (needs writes and account administration; the agent should confirm first)
+- "Give user@example.com reply-to-reviews access on com.example.app." (needs writes; the agent should confirm first)

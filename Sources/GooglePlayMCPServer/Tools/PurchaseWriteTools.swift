@@ -5,12 +5,12 @@ import GooglePlayMCPSDK
 
 /// Write tools over orders, purchases, and external transactions.
 ///
-/// These act on customers' purchases and money, and none can be undone, so they need a second
-/// switch, ``Capability/purchaseWrites``, on top of the write switch: a server that only allows
-/// release changes never advertises or serves them. Each call also needs `confirm: true`, but the
-/// model fills that in itself, so it is a check against slips, not the safeguard. None is
-/// edit-scoped, every request is a `POST` that is never retried, and each call addresses exactly
-/// one order, purchase, or transaction.
+/// These act on customers' purchases and money, and none can be undone. Like every write tool they
+/// need `GOOGLE_PLAY_ENABLE_WRITES`, and Google accepts them only when the service account holds
+/// the matching Play Console permission. Each call also needs `confirm: true`, but the model fills
+/// that in itself, so it is a check against slips, not the safeguard. None is edit-scoped, every
+/// request is a `POST` that is never retried, and each call addresses exactly one order, purchase,
+/// or transaction.
 extension PlayTools {
 
     /// Said in every purchase write result.
@@ -56,8 +56,7 @@ extension PlayTools {
                     """),
                 confirmArgument,
             ],
-            isReadOnly: false,
-            requires: [.purchaseWrites]
+            isReadOnly: false
         ) { arguments, client in
             let packageName = try arguments.packageName()
             let action = try requiredAction(arguments, ["refund", "reviewRefund"])
@@ -108,8 +107,7 @@ extension PlayTools {
                 .string("developerPayload", "For acknowledge: an optional payload to attach to the purchase."),
                 confirmArgument,
             ],
-            isReadOnly: false,
-            requires: [.purchaseWrites]
+            isReadOnly: false
         ) { arguments, client in
             let packageName = try arguments.packageName()
             let action = try requiredAction(arguments, ["acknowledge", "consume"])
@@ -171,8 +169,7 @@ extension PlayTools {
                 etagArgument,
                 confirmArgument,
             ],
-            isReadOnly: false,
-            requires: [.purchaseWrites]
+            isReadOnly: false
         ) { arguments, client in
             let packageName = try arguments.packageName()
             let action = try requiredAction(arguments, ["cancel", "revoke", "defer", "acknowledge"])
@@ -299,8 +296,7 @@ extension PlayTools {
                 etagArgument,
                 confirmArgument,
             ],
-            isReadOnly: false,
-            requires: [.purchaseWrites]
+            isReadOnly: false
         ) { arguments, client in
             let packageName = try arguments.packageName()
             let action = try requiredAction(
@@ -400,8 +396,7 @@ extension PlayTools {
                 .string("currency", "For a partial refund: the ISO 4217 currency of refundAmount, e.g. USD."),
                 confirmArgument,
             ],
-            isReadOnly: false,
-            requires: [.purchaseWrites]
+            isReadOnly: false
         ) { arguments, client in
             let packageName = try arguments.packageName()
             let action = try requiredAction(arguments, ["create", "refund"])

@@ -38,8 +38,6 @@ struct EntryTests {
         #expect(usage.contains("GOOGLE_PLAY_SERVICE_ACCOUNT_JSON_PATH"))
         #expect(usage.contains("GOOGLE_APPLICATION_CREDENTIALS"))
         #expect(usage.contains("GOOGLE_PLAY_ENABLE_WRITES"))
-        #expect(usage.contains("GOOGLE_PLAY_ENABLE_PURCHASE_WRITES"))
-        #expect(usage.contains("GOOGLE_PLAY_ENABLE_ACCOUNT_ADMIN"))
         #expect(usage.contains("GOOGLE_PLAY_PACKAGE_NAME"))
     }
 
@@ -132,32 +130,20 @@ struct ServerInstructionsTests {
         #expect(writable.contains("userFraction"))
     }
 
-    @Test("instructions name the purchase write tools only when both switches are on")
-    func instructionsReflectPurchaseGate() {
-        let advertisedOnly: [(Set<PlayTools.Capability>, Bool)] = [
-            ([], false), ([.writes], false), ([.purchaseWrites], false), ([.writes, .purchaseWrites], true),
-        ]
-        for (capabilities, open) in advertisedOnly {
-            let text = GooglePlayMCP.instructions(capabilities: capabilities)
-            #expect(text.contains("play_get_orders"))
-            #expect(text.contains("play_manage_order") == open)
-            #expect(text.contains("GOOGLE_PLAY_ENABLE_PURCHASE_WRITES") == !open)
-            #expect(text.contains("explicit user request") == open)
-        }
-    }
+    @Test("with writes on, the instructions guard the purchase and account writes; with writes off they name no write tool")
+    func instructionsReflectPurchaseAndAccountWrites() {
+        let readOnly = GooglePlayMCP.instructions(writesEnabled: false)
+        #expect(readOnly.contains("play_get_orders"))
+        #expect(readOnly.contains("play_list_users"))
+        let writeNames = Set(PlayTools.writeSpecs.map(\.name))
+        let mentioned = readOnly.split(whereSeparator: { !$0.isLetter && $0 != "_" }).map(String.init)
+        #expect(writeNames.isDisjoint(with: mentioned))
 
-    @Test("instructions name the account administration writes only when both of their switches are on")
-    func instructionsReflectAccountGate() {
-        let all = PlayTools.Capability.allCases
-        for mask in 0..<(1 << all.count) {
-            let capabilities = Set(all.enumerated().filter { mask & (1 << $0.offset) != 0 }.map(\.element))
-            let open = capabilities.contains(.writes) && capabilities.contains(.accountAdmin)
-            let text = GooglePlayMCP.instructions(capabilities: capabilities)
-            #expect(text.contains("play_list_users"))
-            #expect(text.contains("play_manage_user") == open, "\(capabilities)")
-            #expect(text.contains("GOOGLE_PLAY_ENABLE_ACCOUNT_ADMIN") == !open, "\(capabilities)")
-            #expect(text.contains("play_manage_order") == (capabilities.contains(.writes) && capabilities.contains(.purchaseWrites)))
-        }
+        let writable = GooglePlayMCP.instructions(writesEnabled: true)
+        #expect(writable.contains("play_manage_order"))
+        #expect(writable.contains("explicit user request"))
+        #expect(writable.contains("play_manage_user"))
+        #expect(writable.contains("never remove or demote the service account"))
     }
 
     @Test("instructions name the default package when one is configured")
@@ -169,12 +155,8 @@ struct ServerInstructionsTests {
     @Test("every tool the instructions name exists in the catalog")
     func instructionsNameRealTools() {
         let names = Set(PlayTools.allSpecs.map(\.name))
-        let all = PlayTools.Capability.allCases
-        let combinations = (0..<(1 << all.count)).map { mask in
-            Set(all.enumerated().filter { mask & (1 << $0.offset) != 0 }.map(\.element))
-        }
-        for capabilities in combinations {
-            let text = GooglePlayMCP.instructions(capabilities: capabilities)
+        for writesEnabled in [false, true] {
+            let text = GooglePlayMCP.instructions(writesEnabled: writesEnabled)
             let mentioned = text.split(whereSeparator: { !$0.isLetter && $0 != "_" })
                 .map(String.init)
                 .filter { $0.hasPrefix("play_") }

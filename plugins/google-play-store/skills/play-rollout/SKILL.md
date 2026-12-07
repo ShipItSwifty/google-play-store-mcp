@@ -13,7 +13,8 @@ a bad rollout before. Follow them in order.
 - The write tools (`play_update_rollout`, `play_halt_rollout`, `play_resume_rollout`,
   `play_complete_rollout`) only exist when the server runs with
   `GOOGLE_PLAY_ENABLE_WRITES=1`. If they are missing, stop and tell the user how to enable them
-  (add the variable to the MCP server's `env`, or re-run `scripts/install-mcp.sh --writes`).
+  (turn on **Enable writes** in the plugin settings, add the variable to the MCP server's `env`,
+  or re-run `scripts/install-mcp.sh --writes`).
   Do not look for another way to change the rollout.
 - You need the **packageName** and **track**. The track is almost always `production`, but confirm
   it.

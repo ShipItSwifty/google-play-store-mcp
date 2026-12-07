@@ -44,8 +44,11 @@ Install the plugin from Claude Code:
 When enabling the plugin, select a Google service account JSON key with Play Console access.
 The [service account setup instructions](https://github.com/ShipItSwifty/google-play-store-mcp/blob/main/guides/server-setup.md#service-account-setup)
 explain the API and app permissions. The vitals tools also need the Google Play Developer
-Reporting API enabled in the key's Cloud project. You can also set a default Android package. Release writes
-are off by default; enable them explicitly in the plugin configuration when you need them.
+Reporting API enabled in the key's Cloud project. You can also set a default Android package. Writes
+are off by default. The **Enable writes** setting turns on every tool that changes Play Store state:
+releases and rollouts, store listings, the product catalog and prices, purchases and refunds, and
+account users and app signing. Google still refuses any change the service account's Play Console
+permissions do not cover, and these actions affect your real app, so enable it only when you need it.
 The plugin supplies its configured credentials and write setting to the server rather than
 using credentials inherited from your shell. Standalone server registration still supports
 the environment variables documented in the setup guide.
@@ -95,13 +98,13 @@ configs and system APK variants, download a generated or system APK to a local `
 (the APK's contents are not returned to Claude), or create, change, activate, deactivate, or delete subscriptions, base plans,
 offers, one-time products, purchase options, and in-app products, and migrate subscribers to new
 prices. Product catalog changes are not edit-scoped: they take effect immediately, and deletes,
-price migrations, and offer cancellations need explicit confirmation. Refunds, subscription
-cancellations and revocations, and other purchase writes are never enabled by this plugin's settings:
-they also need `GOOGLE_PLAY_ENABLE_PURCHASE_WRITES=1` in the server's environment. Inviting,
-changing, or removing developer account users, changing their per-app permissions, and self-hosted
-Cloud KMS app signing changes are likewise never enabled by this plugin: they need
-`GOOGLE_PLAY_ENABLE_ACCOUNT_ADMIN=1` in the server's environment. Reading a developer account's
-users returns your team's email addresses and permissions. By default a write fails rather
+price migrations, and offer cancellations need explicit confirmation. They can also refund orders,
+cancel, revoke, or defer subscriptions, acknowledge or consume purchases, change subscribers' plans
+and offers, report external transactions, invite, change, or remove developer account users, change
+their per-app permissions, and make self-hosted Cloud KMS app signing changes; these apply at once
+and each needs explicit confirmation. What any write can change is limited by the permissions the
+service account holds in Play Console. Reading a developer account's users returns your team's
+email addresses and permissions. By default a write fails rather
 than cancel changes already in Play review. The skills ask for confirmation before changing
 Play state.
 

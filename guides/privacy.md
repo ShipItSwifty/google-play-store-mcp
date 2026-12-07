@@ -72,20 +72,18 @@ no telemetry, analytics, or crash reporting. We cannot see your credentials, app
   offers, and migrate a base plan's subscribers to current prices. These take effect immediately
   rather than through a Play edit; deletes, cancellations, and price migrations need an explicit
   confirmation argument.
-- **Purchase writes.** A second switch, `GOOGLE_PLAY_ENABLE_PURCHASE_WRITES`, is off by default
-  and is never set by the plugin; only with it *and* the write switch on can the server refund
-  orders (optionally revoking access), answer chargeback refund reviews, cancel, revoke, or defer
-  subscriptions, acknowledge or consume purchases, schedule or cancel subscribers' plan changes,
-  target offers at a subscriber, and report or refund external transactions. These take effect
-  immediately and cannot be undone. Each call acts on one order or purchase and also needs a
-  per-call confirmation argument.
-- **Account administration.** A third switch, `GOOGLE_PLAY_ENABLE_ACCOUNT_ADMIN`, is off by
-  default and is never set by the plugin; only with it *and* the write switch on can the server
-  invite users to a developer account by email address (Google sends them an invitation), change
-  or remove their account-wide and per-app permissions and access expiry, enroll an app in Play
-  App Signing with a self-hosted Cloud KMS key, or rotate that key. For signing it reads the PEM
-  certificate and signing lineage files you name from the local disk and sends them to Google.
-  These take effect immediately, and each call needs a per-call confirmation argument.
+- **Purchase writes.** With writes enabled, the server can also refund orders (optionally
+  revoking access), answer chargeback refund reviews, cancel, revoke, or defer subscriptions,
+  acknowledge or consume purchases, schedule or cancel subscribers' plan changes, target offers at
+  a subscriber, and report or refund external transactions. These take effect immediately and
+  cannot be undone. Each call acts on one order or purchase and also needs a per-call
+  confirmation argument.
+- **Account administration.** With writes enabled, the server can also invite users to a
+  developer account by email address (Google sends them an invitation), change or remove their
+  account-wide and per-app permissions and access expiry, enroll an app in Play App Signing with a
+  self-hosted Cloud KMS key, or rotate that key. For signing it reads the PEM certificate and
+  signing lineage files you name from the local disk and sends them to Google. These take effect
+  immediately, and each call needs a per-call confirmation argument.
 - **Optional federated sign-in.** If you configure GitHub Actions Workload Identity Federation,
   it also contacts GitHub's OIDC endpoint and Google's STS and IAM Credentials endpoints.
 - **Storage.** It creates no database and does not persist Play data or credentials, apart from an
