@@ -213,7 +213,7 @@ same format (for example, Codex under `~/.codex/skills`) can use them as-is.
 | `404` on an app | Wrong `packageName`, or the app has never had a build uploaded in the Play Console. |
 | `403` from a vitals tool, naming the Play Developer Reporting API | Enable the Google Play Developer Reporting API in the key's Cloud project, and grant the service account **View app information** for the app in Play Console. New grants can take hours. |
 | A vitals tool reports no data | Vitals lag a day or two, and an app or version with little usage may have no rows. Try more `days`, or drop `versionCode`. |
-| `Tool '…' modifies Play Store state and is disabled` | Writes are off. Set `GOOGLE_PLAY_ENABLE_WRITES=1` in the server's `env`, or re-run the installer with `--writes`. |
+| `Tool '…' modifies Play Store state and is disabled` | Writes are off. With the plugin, turn on **Enable writes** in its configuration. Otherwise set `GOOGLE_PLAY_ENABLE_WRITES=1` in the server's `env`, or re-run the installer with `--writes`. |
 | `developerId '…' must be the account's numeric id` | Pass the number after `/developers/` in a Play Console URL, not the developer name. |
 | `userFraction must be greater than 0 and less than 1` | `1.0` is not a full rollout on Play. Use `play_complete_rollout`. |
 | A write fails because changes are already in review | The write tools default to `changesInReviewBehavior: errorIfInReview` so they never cancel someone else's submission. Wait for the review, or pass `cancelInReviewAndSubmit` once the user agrees to cancel it. |
