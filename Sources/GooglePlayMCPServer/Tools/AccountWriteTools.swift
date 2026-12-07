@@ -366,7 +366,7 @@ extension PlayTools {
     /// The app a grant is for: a draft app's id (digits only), which Google takes in place of a
     /// package name, or else the package name from ``ToolArguments/packageName()``.
     static func grantApp(_ arguments: ToolArguments) throws -> String {
-        if let explicit = arguments.string("packageName"), explicit.unicodeScalars.allSatisfy({ ("0"..."9").contains($0) }) {
+        if let explicit = try arguments.string("packageName"), explicit.unicodeScalars.allSatisfy({ ("0"..."9").contains($0) }) {
             return explicit
         }
         return try arguments.packageName()
@@ -374,7 +374,7 @@ extension PlayTools {
 
     /// Fails when a user tool, which acts on the whole developer account, is given a package name.
     static func refuseAccountPackageName(_ arguments: ToolArguments, tool: String) throws {
-        guard arguments.string("packageName") == nil else {
+        guard try arguments.string("packageName") == nil else {
             throw GoogleAPIError.invalidConfiguration(
                 reason: "\(tool) acts on the whole developer account and takes no packageName; use play_manage_user_grant for one app.")
         }
@@ -414,7 +414,7 @@ extension PlayTools {
 
     /// The `expirationTime` argument: an RFC 3339 time in the future, as Google requires.
     static func expirationTime(_ arguments: ToolArguments, now: Date = Date()) throws -> String? {
-        guard let value = arguments.string("expirationTime") else { return nil }
+        guard let value = try arguments.string("expirationTime") else { return nil }
         let plain = ISO8601DateFormatter()
         plain.formatOptions = [.withInternetDateTime]
         let fractional = ISO8601DateFormatter()

@@ -363,10 +363,10 @@ enum PlayTools {
             let commitOptions = try arguments.commitOptions()
 
             var notes: [GooglePlayReleaseNote] = []
-            if let text = arguments.string("releaseNotesText") {
+            if let text = try arguments.string("releaseNotesText") {
                 notes.append(
                     GooglePlayReleaseNote(
-                        language: arguments.string("releaseNotesLanguage") ?? "en-US", text: text))
+                        language: try arguments.string("releaseNotesLanguage") ?? "en-US", text: text))
             }
 
             let uploader = GooglePlayUploadService(client: try client(), packageName: packageName)
@@ -564,8 +564,8 @@ enum PlayTools {
             isReadOnly: false
         ) { arguments, client in
             let packageName = try arguments.packageName()
-            let path = arguments.string("csvPath")
-            let inline = arguments.string("safetyLabelsCSV")
+            let path = try arguments.string("csvPath")
+            let inline = try arguments.string("safetyLabelsCSV")
             let byteCount: Int
             switch (path, inline) {
             case (let path?, nil):
@@ -735,7 +735,7 @@ extension ToolArguments {
     /// ``GooglePlayCommitOptions/ChangesInReviewBehavior/errorIfInReview``.
     func commitOptions() throws -> GooglePlayCommitOptions {
         var behavior = GooglePlayCommitOptions.ChangesInReviewBehavior.errorIfInReview
-        if let raw = string("changesInReviewBehavior") {
+        if let raw = try string("changesInReviewBehavior") {
             guard let parsed = GooglePlayCommitOptions.ChangesInReviewBehavior.allCases.first(where: { "\($0)" == raw })
             else {
                 throw GoogleAPIError.invalidConfiguration(

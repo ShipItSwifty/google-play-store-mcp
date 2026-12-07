@@ -511,7 +511,7 @@ extension PlayTools {
                     arguments, action: action,
                     allowed: ["productId", "purchaseOptionId", "offerId", "offerIds", "latencyTolerance", "confirmDelete"])
                 let offerIds: [String]
-                switch (arguments.string("offerId"), try arguments.stringList("offerIds")) {
+                switch (try arguments.string("offerId"), try arguments.stringList("offerIds")) {
                 case (let single?, nil): offerIds = [single]
                 case (nil, let several?): offerIds = several
                 case (.some, .some):
@@ -742,7 +742,7 @@ extension PlayTools {
     static func updateMask(
         _ arguments: ToolArguments, body: [String: GooglePlayJSON], fixed: Set<String>
     ) throws -> String {
-        if let mask = arguments.string("updateMask") {
+        if let mask = try arguments.string("updateMask") {
             let fields = mask.split(separator: ",", omittingEmptySubsequences: false)
             guard mask.unicodeScalars.allSatisfy(updateMaskAllowed.contains), fields.allSatisfy({ !$0.isEmpty }) else {
                 throw GoogleAPIError.invalidConfiguration(

@@ -55,7 +55,7 @@ extension PlayTools {
             isReadOnly: true
         ) { arguments, client in
             let packageName = try arguments.packageName()
-            let language = arguments.string("language")
+            let language = try arguments.string("language")
             let includeImages = try arguments.bool("includeImages") ?? true
             let presence = try await client().storePresence(
                 packageName: packageName, language: language, includeImages: includeImages)
@@ -239,7 +239,7 @@ extension PlayTools {
             isReadOnly: false
         ) { arguments, client in
             let packageName = try arguments.packageName()
-            let details = GooglePlayAppDetails(
+            let details = try GooglePlayAppDetails(
                 defaultLanguage: arguments.string("defaultLanguage"),
                 contactEmail: arguments.string("contactEmail"),
                 contactPhone: arguments.string("contactPhone"),
@@ -420,13 +420,13 @@ extension PlayTools {
 
     /// The listings a `play_update_listings` call asks for, from the flat arguments or `body`.
     static func listingsArgument(_ arguments: ToolArguments) throws -> [GooglePlayListing] {
-        let flat = GooglePlayListing(
+        let flat = try GooglePlayListing(
             language: arguments.string("language"),
             title: arguments.string("title"),
             shortDescription: arguments.string("shortDescription"),
             fullDescription: arguments.string("fullDescription"),
             video: arguments.string("video"))
-        guard let body = arguments.string("body") else {
+        guard let body = try arguments.string("body") else {
             guard flat.language != nil else {
                 throw GoogleAPIError.invalidConfiguration(
                     reason: "Missing required argument 'language' (or pass several listings in body).")

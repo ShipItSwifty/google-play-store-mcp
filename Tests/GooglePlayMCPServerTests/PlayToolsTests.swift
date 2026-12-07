@@ -388,6 +388,142 @@ struct ToolArgumentDecodingTests {
     }
 }
 
+@Suite("Wrong-typed arguments")
+struct WrongTypedArgumentTests {
+
+    private func arguments(_ json: String) throws -> ToolArguments {
+        ToolArguments(try JSONDecoder().decode([String: Value].self, from: Data(json.utf8)))
+    }
+
+    /// The message a read throws.
+    private func refusal(_ read: () throws -> Any?) throws -> String {
+        let error = try #require(throws: GoogleAPIError.self) { _ = try read() }
+        return error.localizedDescription
+    }
+
+    @Test("a string argument reads text, and a whole number as its digits")
+    func stringConversions() throws {
+        let parsed = try arguments(#"{"track": "beta", "id": 1234567890123456789, "negative": -7}"#)
+        #expect(try parsed.string("track") == "beta")
+        #expect(try parsed.string("id") == "1234567890123456789")
+        #expect(try parsed.string("negative") == "-7")
+
+        let doubles = ToolArguments([
+            "whole": .double(412), "limit": .double(9_007_199_254_740_992), "negativeZero": .double(-0.0),
+        ])
+        #expect(try doubles.string("whole") == "412")
+        #expect(try doubles.string("limit") == "9007199254740992")
+        #expect(try doubles.string("negativeZero") == "0")
+    }
+
+    @Test("null, an empty string, and a missing key read as absent, and are not supplied")
+    func absentStrings() throws {
+        let parsed = try arguments(#"{"empty": "", "null": null, "track": true, "codes": 412}"#)
+        #expect(try parsed.string("empty") == nil)
+        #expect(try parsed.string("null") == nil)
+        #expect(try parsed.string("missing") == nil)
+        #expect(try parsed.stringList("empty") == nil)
+        #expect(try parsed.stringList("null") == nil)
+        #expect(parsed.suppliedKeys == ["track", "codes"])
+    }
+
+    @Test(
+        "a string argument refuses any other type, naming the argument and what it got",
+        arguments: [
+            (#"true"#, "the boolean true."),
+            (#"0.5"#, "the number 0.5. Send it in quotes."),
+            (#"1e300"#, "the number 1e+300. Send it in quotes."),
+            (#"18446744073709551616"#, "the number 1.8446744073709552e+19. Send it in quotes."),
+            (#"["beta"]"#, "an array of 1 item."),
+            (#"[]"#, "an array of 0 items."),
+            (#"{"name": "beta", "kind": "x"}"#, "an object with 2 keys."),
+            (#""data:,beta""#, "a string read as a data URL."),
+        ])
+    func stringRefusals(raw: String, received: String) throws {
+        let parsed = try arguments(#"{"track": \#(raw)}"#)
+        let expected = "Invalid configuration: Argument 'track' must be a string, got \(received)"
+        #expect(try refusal { try parsed.string("track") } == expected)
+        #expect(try refusal { try parsed.require("track") } == expected)
+        #expect(try refusal { try parsed.choice("track", from: ["beta"]) } == expected)
+    }
+
+    @Test("a whole number past 2^53 sent as a double is refused, since its digits may not be the ones sent")
+    func impreciseWholeNumberRefused() throws {
+        let parsed = ToolArguments(["id": .double(9_007_199_254_740_994)])
+        #expect(try refusal { try parsed.string("id") }.contains("Argument 'id' must be a string, got the number"))
+    }
+
+    @Test("an advertised choice keeps its own message for a value outside the list")
+    func choiceOutsideTheList() throws {
+        #expect(
+            try refusal { try arguments(#"{"kind": "other"}"#).choice("kind", from: ["universal", "split"]) }
+                == "Invalid configuration: Invalid kind 'other'. Expected one of: universal, split.")
+        #expect(
+            try refusal { try arguments(#"{"kind": 3}"#).choice("kind", from: ["universal", "split"]) }
+                == "Invalid configuration: Invalid kind '3'. Expected one of: universal, split.")
+    }
+
+    @Test("a wrong-typed package name is refused rather than replaced by the configured default")
+    func wrongTypedPackageName() throws {
+        let parsed = ToolArguments(["packageName": .bool(true)], defaultPackageName: "com.example.app")
+        #expect(
+            try refusal { try parsed.packageName() }
+                == "Invalid configuration: Argument 'packageName' must be a string, got the boolean true.")
+    }
+
+    @Test("a wrong-typed changesInReviewBehavior is refused rather than read as the default")
+    func wrongTypedCommitOption() throws {
+        #expect(
+            try refusal { try arguments(#"{"changesInReviewBehavior": ["cancelInReviewAndSubmit"]}"#).commitOptions() }
+                == "Invalid configuration: Argument 'changesInReviewBehavior' must be a string, got an array of 1 item.")
+    }
+
+    @Test("a string list takes one string or whole number as a one-item list, and whole-number items as digits")
+    func stringListConversions() throws {
+        #expect(try arguments(#"{"codes": "412"}"#).stringList("codes") == ["412"])
+        #expect(try arguments(#"{"codes": 412}"#).stringList("codes") == ["412"])
+        #expect(try ToolArguments(["codes": .double(412)]).stringList("codes") == ["412"])
+        #expect(
+            try ToolArguments(["codes": .array([.string("412"), .int(413), .double(414)])]).stringList("codes")
+                == ["412", "413", "414"])
+    }
+
+    @Test(
+        "a string list refuses another type, or an item that is not a string or whole number, by index",
+        arguments: [
+            (#"true"#, "the boolean true."),
+            (#"0.5"#, "the number 0.5."),
+            (#"{"code": "412"}"#, "an object with 1 key."),
+            (#"["412", 0.5]"#, "the number 0.5 at index 1."),
+            (#"["412", null]"#, "null at index 1."),
+            (#"[false]"#, "the boolean false at index 0."),
+            (#"[["412"]]"#, "an array of 1 item at index 0."),
+            (#"["412", {"code": "413"}]"#, "an object with 1 key at index 1."),
+        ])
+    func stringListRefusals(raw: String, received: String) throws {
+        #expect(
+            try refusal { try arguments(#"{"codes": \#(raw)}"#).stringList("codes") }
+                == "Invalid configuration: Argument 'codes' must be an array of strings, got \(received)")
+    }
+
+    @Test("number and boolean refusals name the type and cut a long string short")
+    func numberAndBooleanRefusals() throws {
+        let long = String(repeating: "x", count: 60)
+        let parsed = try arguments(#"{"userFraction": "\#(long)", "flag": [true], "limit": true}"#)
+        let shown = String(repeating: "x", count: 40) + "…"
+        #expect(
+            try refusal { try parsed.double("userFraction") }
+                == "Invalid configuration: Argument 'userFraction' must be a number, got the string \"\(shown)\". "
+                + "Pass a decimal such as 0.25.")
+        #expect(
+            try refusal { try parsed.bool("flag") }
+                == "Invalid configuration: Argument 'flag' must be true or false, got an array of 1 item.")
+        #expect(
+            try refusal { try parsed.optionalInt("limit") }
+                == "Invalid configuration: Argument 'limit' must be a number, got the boolean true. Pass a decimal such as 0.25.")
+    }
+}
+
 @Suite("Review filters")
 struct ReviewFilterTests {
 

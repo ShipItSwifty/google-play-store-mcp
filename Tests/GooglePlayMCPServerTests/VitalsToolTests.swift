@@ -265,6 +265,42 @@ struct VitalsToolTests {
         #expect(output.nextPageToken == "p2")
     }
 
+    @Test(
+        "play_list_error_issues refuses a wrong-typed errorType by name before any request",
+        arguments: [Value.bool(true), .double(0.5), .array([.string("crash")]), .object(["type": .string("crash")])])
+    func wrongTypedErrorType(value: Value) async throws {
+        let log = CallLog()
+        let error = await #expect(throws: GoogleAPIError.self) {
+            _ = try await call(
+                "play_list_error_issues", ["packageName": .string("com.example.app"), "errorType": value], log: log
+            ) { _ in (200, "{}") }
+        }
+        #expect(error?.localizedDescription.contains("Argument 'errorType' must be a string, got ") == true)
+        #expect(log.all.isEmpty)
+    }
+
+    @Test("play_list_error_issues sends errorType as a filter, and refuses one outside the list before any request")
+    func errorTypeFilter() async throws {
+        let log = CallLog()
+        _ = try await call(
+            "play_list_error_issues", ["packageName": .string("com.example.app"), "errorType": .string("crash")], log: log
+        ) { _ in (200, "{}") }
+        let request = try #require(log.all.first)
+        #expect(log.all.count == 1)
+        #expect(request.path == "/v1beta1/apps/com.example.app/errorIssues:search")
+        #expect(try #require(request.query).contains("filter=errorIssueType%20%3D%20CRASH&"))
+
+        let refusedLog = CallLog()
+        let error = await #expect(throws: GoogleAPIError.self) {
+            _ = try await call(
+                "play_list_error_issues", ["packageName": .string("com.example.app"), "errorType": .string("oom")],
+                log: refusedLog
+            ) { _ in (200, "{}") }
+        }
+        #expect(error?.localizedDescription.contains("Invalid errorType 'oom'. Expected one of: anr, crash, nonFatal.") == true)
+        #expect(refusedLog.all.isEmpty)
+    }
+
     @Test("play_list_error_issues with no matches says so")
     func noErrorIssues() async throws {
         let result = try await call("play_list_error_issues", ["packageName": .string("com.example.app")]) { _ in
