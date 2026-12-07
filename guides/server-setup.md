@@ -216,6 +216,7 @@ same format (for example, Codex under `~/.codex/skills`) can use them as-is.
 | `Tool '…' modifies Play Store state and is disabled` | Writes are off. Set `GOOGLE_PLAY_ENABLE_WRITES=1` in the server's `env`, or re-run the installer with `--writes`. |
 | `developerId '…' must be the account's numeric id` | Pass the number after `/developers/` in a Play Console URL, not the developer name. |
 | `userFraction must be greater than 0 and less than 1` | `1.0` is not a full rollout on Play. Use `play_complete_rollout`. |
+| `Argument '…' must be a string, got …` (or `an array of strings`, `a number`, `true or false`) | The host sent the argument as another JSON type. Send it as the tool's schema declares; a whole number for a string or a single string for a list is accepted. |
 | A write fails because changes are already in review | The write tools default to `changesInReviewBehavior: errorIfInReview` so they never cancel someone else's submission. Wait for the review, or pass `cancelInReviewAndSubmit` once the user agrees to cancel it. |
 | A commit is rejected asking for `changesNotSentForReview` | Pass `changesNotSentForReview: true`; then send the change for review from the Play Console. |
 | No reviews returned | Google only serves about the last 7 days. |

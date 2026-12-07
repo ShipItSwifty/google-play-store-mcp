@@ -76,7 +76,7 @@ extension PlayTools {
             let token = try arguments.require("token")
             let api = try arguments.choice("api", from: ["v2", "v1"]) ?? "v2"
             if api == "v2" {
-                guard arguments.string("productId") == nil else {
+                guard try arguments.string("productId") == nil else {
                     throw GoogleAPIError.invalidConfiguration(
                         reason: "productId is only for api v1; the v2 lookup needs the token alone.")
                 }
@@ -168,7 +168,7 @@ extension PlayTools {
                 includeQuantityBasedPartialRefund: try arguments.bool("includeQuantityBasedPartialRefund"),
                 maxResults: try arguments.boundedInt(
                     "maxResults", default: defaultVoidedPurchases, in: 1...GooglePlayClient.voidedPurchasesMaxResults),
-                pageToken: arguments.string("pageToken"),
+                pageToken: try arguments.string("pageToken"),
                 startIndex: try arguments.optionalInt("startIndex"))
             let page = try await client().listVoidedPurchases(packageName: packageName, query: query)
             let output = ToolOutput.VoidedPurchases(
@@ -209,7 +209,7 @@ extension PlayTools {
     /// A time argument as milliseconds since the epoch: digits are taken as milliseconds, anything
     /// else must be an RFC 3339 time.
     static func epochMillis(_ arguments: ToolArguments, _ key: String) throws -> Int64? {
-        guard let raw = arguments.string(key)?.trimmingCharacters(in: .whitespaces), !raw.isEmpty else { return nil }
+        guard let raw = try arguments.string(key)?.trimmingCharacters(in: .whitespaces), !raw.isEmpty else { return nil }
         if raw.unicodeScalars.allSatisfy({ ("0"..."9").contains($0) }) {
             guard let millis = Int64(raw) else {
                 throw GoogleAPIError.invalidConfiguration(reason: "\(key) '\(raw)' is too large to be milliseconds since the epoch.")

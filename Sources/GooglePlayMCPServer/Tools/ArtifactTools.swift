@@ -151,8 +151,8 @@ extension PlayTools {
         ) { arguments, client in
             let packageName = try arguments.packageName()
             let output: ToolOutput.DeviceTierConfigs
-            if let id = arguments.string("deviceTierConfigId") {
-                guard arguments.string("pageToken") == nil, try arguments.optionalInt("pageSize") == nil else {
+            if let id = try arguments.string("deviceTierConfigId") {
+                guard try arguments.string("pageToken") == nil, try arguments.optionalInt("pageSize") == nil else {
                     throw GoogleAPIError.invalidConfiguration(reason: "deviceTierConfigId reads one config; drop pageSize and pageToken.")
                 }
                 let config = try await client().getDeviceTierConfig(packageName: packageName, deviceTierConfigId: id)

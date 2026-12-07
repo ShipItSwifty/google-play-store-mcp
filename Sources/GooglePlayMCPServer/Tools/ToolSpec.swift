@@ -133,7 +133,7 @@ struct ToolArguments: Sendable {
     /// The configured default goes through the same check as an explicit argument; one that fails
     /// it fails the call, naming the variable.
     func packageName() throws -> String {
-        if let explicit = string("packageName") { return try Self.validatedPackageName(explicit) }
+        if let explicit = try string("packageName") { return try Self.validatedPackageName(explicit) }
         if let defaultPackageName {
             guard Self.isValidPackageName(defaultPackageName) else {
                 throw GoogleAPIError.invalidConfiguration(
@@ -182,12 +182,13 @@ struct ToolArguments: Sendable {
         return value
     }
 
-    /// A required string argument.
+    /// A required string argument, read as ``string(_:)`` reads it.
     ///
     /// - Throws: ``GoogleAPIError/invalidConfiguration(reason:)`` when absent or empty, so a
-    ///   caller that forgot an argument gets a usable message instead of a decode error.
+    ///   caller that forgot an argument gets a usable message instead of a decode error, and when
+    ///   present with a type ``string(_:)`` refuses.
     func require(_ key: String) throws -> String {
-        guard let value = string(key) else {
+        guard let value = try string(key) else {
             throw GoogleAPIError.invalidConfiguration(reason: "Missing required argument '\(key)'.")
         }
         return value
@@ -204,10 +205,20 @@ struct ToolArguments: Sendable {
             })
     }
 
-    /// An optional string argument. Empty strings read as absent.
-    func string(_ key: String) -> String? {
-        guard let value = values[key]?.stringValue, !value.isEmpty else { return nil }
-        return value
+    /// An optional string argument.
+    ///
+    /// `null` and an empty string read as absent. A whole number reads as its digits, since ids
+    /// and version codes are often sent as numbers.
+    ///
+    /// - Throws: When the argument is present with any other JSON type: a boolean, a fraction, an
+    ///   array, or an object. Reading such a value as absent would drop a filter and still answer.
+    func string(_ key: String) throws -> String? {
+        guard let value = values[key], !value.isNull else { return nil }
+        if let text = value.stringValue { return text.isEmpty ? nil : text }
+        if let digits = Self.wholeNumberDigits(value) { return digits }
+        let hint = value.doubleValue == nil ? "" : " Send it in quotes."
+        throw GoogleAPIError.invalidConfiguration(
+            reason: "Argument '\(key)' must be a string, got \(Self.received(value)).\(hint)")
     }
 
     /// An optional integer argument, falling back to `defaultValue`.
@@ -244,7 +255,7 @@ struct ToolArguments: Sendable {
         if let text = value.stringValue, text.trimmingCharacters(in: .whitespaces).isEmpty { return nil }
         guard let parsed = number(key), parsed.isFinite else {
             throw GoogleAPIError.invalidConfiguration(
-                reason: "Argument '\(key)' must be a number, got \(value). Pass a decimal such as 0.25.")
+                reason: "Argument '\(key)' must be a number, got \(Self.received(value)). Pass a decimal such as 0.25.")
         }
         return parsed
     }
@@ -273,7 +284,7 @@ struct ToolArguments: Sendable {
 
     /// An optional string argument restricted to `allowed`, the same list the schema advertises.
     func choice(_ key: String, from allowed: [String]) throws -> String? {
-        guard let value = string(key) else { return nil }
+        guard let value = try string(key) else { return nil }
         guard allowed.contains(value) else {
             throw GoogleAPIError.invalidConfiguration(
                 reason: "Invalid \(key) '\(value)'. Expected one of: \(allowed.joined(separator: ", ")).")
@@ -290,31 +301,80 @@ struct ToolArguments: Sendable {
         case "false", "0", "no": return false
         case "": return nil
         default:
-            throw GoogleAPIError.invalidConfiguration(reason: "Argument '\(key)' must be true or false, got \(value).")
+            throw GoogleAPIError.invalidConfiguration(
+                reason: "Argument '\(key)' must be true or false, got \(Self.received(value)).")
         }
     }
 
-    /// An optional list of strings. A comma-separated string is accepted too, since some hosts
-    /// flatten arrays; numbers are read as their decimal text, so version codes can be sent
-    /// either way.
+    /// An optional list of strings. A single string is accepted too, split at commas since some
+    /// hosts flatten arrays; whole numbers, alone or as items, read as their digits, so version
+    /// codes can be sent either way.
+    ///
+    /// - Throws: When the argument is present with any other JSON type, or an item is anything
+    ///   but a string or a whole number, naming the item's index.
     func stringList(_ key: String) throws -> [String]? {
         guard let value = values[key], !value.isNull else { return nil }
         let items: [String]
         if let array = value.arrayValue {
-            items = try array.map { element in
+            items = try array.enumerated().map { index, element in
                 if let text = element.stringValue { return text }
-                if let int = element.intValue { return String(int) }
-                throw GoogleAPIError.invalidConfiguration(reason: "Argument '\(key)' must be a list of strings.")
+                if let digits = Self.wholeNumberDigits(element) { return digits }
+                throw GoogleAPIError.invalidConfiguration(
+                    reason: "Argument '\(key)' must be an array of strings, got \(Self.received(element)) at index \(index).")
             }
         } else if let text = value.stringValue {
             items = text.split(separator: ",").map(String.init)
-        } else if let int = value.intValue {
-            items = [String(int)]
+        } else if let digits = Self.wholeNumberDigits(value) {
+            items = [digits]
         } else {
-            throw GoogleAPIError.invalidConfiguration(reason: "Argument '\(key)' must be a list of strings.")
+            throw GoogleAPIError.invalidConfiguration(
+                reason: "Argument '\(key)' must be an array of strings, got \(Self.received(value)).")
         }
         let cleaned = items.map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
         return cleaned.isEmpty ? nil : cleaned
+    }
+
+    /// The decimal digits of a JSON number with no fractional part, or `nil` for anything else.
+    ///
+    /// A `.double` counts only up to 2^53: past that it no longer holds every whole number
+    /// exactly, so its digits could name a different id than the one the caller wrote.
+    private static func wholeNumberDigits(_ value: Value) -> String? {
+        if let int = value.intValue { return String(int) }
+        guard let double = value.doubleValue, double.rounded() == double, abs(double) <= 9_007_199_254_740_992,
+            let int = Int(exactly: double)
+        else { return nil }
+        return String(int)
+    }
+
+    /// The most characters of a received string an error message repeats.
+    private static let maxReceivedLength = 40
+
+    /// What a caller sent, for an error message: its JSON type and, for a scalar, the value, with a
+    /// long string cut short.
+    ///
+    /// An array or object is described by its size only, since it can carry an identifier that
+    /// must stay out of errors, such as a purchase token.
+    private static func received(_ value: Value) -> String {
+        switch value {
+        case .null:
+            return "null"
+        case .bool(let flag):
+            return "the boolean \(flag)"
+        case .int(let int):
+            return "the number \(int)"
+        case .double(let double):
+            return "the number \(double)"
+        case .string(let text):
+            let shown = text.count > maxReceivedLength ? "\(text.prefix(maxReceivedLength))…" : text
+            return "the string \"\(shown)\""
+        case .data:
+            // The SDK decodes a string shaped like `data:…,…` as data, so the text itself is gone.
+            return "a string read as a data URL"
+        case .array(let items):
+            return items.count == 1 ? "an array of 1 item" : "an array of \(items.count) items"
+        case .object(let members):
+            return members.count == 1 ? "an object with 1 key" : "an object with \(members.count) keys"
+        }
     }
 
     /// Reads a numeric argument regardless of how the host encoded it.

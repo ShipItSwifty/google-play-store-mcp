@@ -188,14 +188,15 @@ extension PlayTools {
         ) { arguments, client in
             let packageName = try arguments.packageName()
             let apk = try externallyHostedApk(arguments, packageName: packageName)
-            let track = arguments.string("track")
+            let track = try arguments.string("track")
             let status = try arguments.choice("status", from: releaseStatuses).flatMap(GooglePlayReleaseStatus.init(rawValue:))
             let userFraction = try arguments.double("userFraction")
-            if track == nil, status != nil || userFraction != nil || arguments.string("releaseName") != nil {
+            let releaseName = try arguments.string("releaseName")
+            if track == nil, status != nil || userFraction != nil || releaseName != nil {
                 throw GoogleAPIError.invalidConfiguration(reason: "releaseName, status, and userFraction need track.")
             }
             let committed = try await client().addExternallyHostedApk(
-                packageName: packageName, apk: apk, track: track, releaseName: arguments.string("releaseName"),
+                packageName: packageName, apk: apk, track: track, releaseName: releaseName,
                 status: status ?? .completed, userFraction: userFraction, commitOptions: arguments.commitOptions())
             let versionCode = apk.versionCode ?? 0
             let output = ToolOutput.ExternallyHostedApkAdded(

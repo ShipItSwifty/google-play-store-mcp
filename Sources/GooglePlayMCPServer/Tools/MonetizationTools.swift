@@ -56,7 +56,7 @@ extension PlayTools {
             let packageName = try arguments.packageName()
             let productIds = try arguments.stringList("productIds")
             let pageSize = try arguments.boundedInt("pageSize", default: 20, in: 1...maxCatalogPageSize)
-            let pageToken = arguments.string("pageToken")
+            let pageToken = try arguments.string("pageToken")
             let countOffers = try arguments.bool("includeOfferCounts") ?? true
             if let productIds {
                 guard pageToken == nil, !arguments.suppliedKeys.contains("pageSize") else {
@@ -105,11 +105,11 @@ extension PlayTools {
             isReadOnly: true
         ) { arguments, client in
             let packageName = try arguments.packageName()
-            let productId = arguments.string("productId") ?? GooglePlayClient.allParents
-            let basePlanId = arguments.string("basePlanId") ?? GooglePlayClient.allParents
+            let productId = try arguments.string("productId") ?? GooglePlayClient.allParents
+            let basePlanId = try arguments.string("basePlanId") ?? GooglePlayClient.allParents
             let offerIds = try arguments.stringList("offerIds")
             let pageSize = try arguments.boundedInt("pageSize", default: 50, in: 1...maxCatalogPageSize)
-            let pageToken = arguments.string("pageToken")
+            let pageToken = try arguments.string("pageToken")
             if productId == GooglePlayClient.allParents, basePlanId != GooglePlayClient.allParents {
                 throw GoogleAPIError.invalidConfiguration(reason: "basePlanId needs productId: name the subscription too.")
             }
@@ -162,7 +162,7 @@ extension PlayTools {
             let packageName = try arguments.packageName()
             let productIds = try arguments.stringList("productIds")
             let pageSize = try arguments.boundedInt("pageSize", default: 20, in: 1...maxCatalogPageSize)
-            let pageToken = arguments.string("pageToken")
+            let pageToken = try arguments.string("pageToken")
             let page: GooglePlayCatalogPage<GooglePlayOneTimeProduct>
             if let productIds {
                 guard pageToken == nil, !arguments.suppliedKeys.contains("pageSize") else {
@@ -202,11 +202,11 @@ extension PlayTools {
             isReadOnly: true
         ) { arguments, client in
             let packageName = try arguments.packageName()
-            let productId = arguments.string("productId") ?? GooglePlayClient.allParents
-            let purchaseOptionId = arguments.string("purchaseOptionId") ?? GooglePlayClient.allParents
+            let productId = try arguments.string("productId") ?? GooglePlayClient.allParents
+            let purchaseOptionId = try arguments.string("purchaseOptionId") ?? GooglePlayClient.allParents
             let offerIds = try arguments.stringList("offerIds")
             let pageSize = try arguments.boundedInt("pageSize", default: 50, in: 1...maxCatalogPageSize)
-            let pageToken = arguments.string("pageToken")
+            let pageToken = try arguments.string("pageToken")
             if productId == GooglePlayClient.allParents, purchaseOptionId != GooglePlayClient.allParents {
                 throw GoogleAPIError.invalidConfiguration(reason: "purchaseOptionId needs productId: name the product too.")
             }
@@ -252,7 +252,7 @@ extension PlayTools {
         ) { arguments, client in
             let packageName = try arguments.packageName()
             let skus = try arguments.stringList("skus")
-            let pageToken = arguments.string("pageToken")
+            let pageToken = try arguments.string("pageToken")
             let page: GooglePlayCatalogPage<GooglePlayInAppProduct>
             if let skus {
                 guard pageToken == nil else {
@@ -301,7 +301,7 @@ extension PlayTools {
             let price = try GooglePlayMoney.parse(
                 amount: try arguments.require("price"), currencyCode: try arguments.require("currencyCode"))
             let regions = try arguments.stringList("regions")?.map { $0.uppercased() }
-            let taxCategory = arguments.string("productTaxCategoryCode")
+            let taxCategory = try arguments.string("productTaxCategoryCode")
             let converted = try await client().convertRegionPrices(
                 packageName: packageName, price: price, productTaxCategoryCode: taxCategory)
             let output = ToolOutput.ConvertedPrices(

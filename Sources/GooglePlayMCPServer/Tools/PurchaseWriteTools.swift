@@ -178,7 +178,7 @@ extension PlayTools {
             let name = "subscription purchase \(short) of \(packageName)"
             var output = ToolOutput.PurchaseWrite(
                 packageName: packageName, resource: "subscriptionPurchase", action: action, ids: ["token": short])
-            let etag = arguments.string("etag")
+            let etag = try arguments.string("etag")
             switch action {
             case "cancel":
                 try rejectUnused(arguments, action: action, allowed: ["token", "cancellationType", "etag", "confirm"])
@@ -214,15 +214,15 @@ extension PlayTools {
                 default:
                     refund = .item(productId: try arguments.require("productId"))
                 }
-                if refundType != "item", arguments.string("productId") != nil {
+                if refundType != "item", try arguments.string("productId") != nil {
                     throw GoogleAPIError.invalidConfiguration(reason: "productId is only for refundType item; remove it.")
                 }
-                let item = arguments.string("productId").map { " of add-on '\($0)'" } ?? ""
+                let item = try arguments.string("productId").map { " of add-on '\($0)'" } ?? ""
                 try requireConfirmation(
                     arguments, "confirm",
                     "This revokes \(name): the customer loses access at once and gets a \(refundType) refund\(item). It cannot be undone.")
                 try await client().revokeSubscriptionPurchase(packageName: packageName, token: token, refund: refund, etag: etag)
-                if let productId = arguments.string("productId") { output = output.adding(id: "productId", productId) }
+                if let productId = try arguments.string("productId") { output = output.adding(id: "productId", productId) }
                 return try .rendered(
                     "Revoked \(name) with a \(refundType) refund\(item). \(purchaseAppliedImmediately)", structured: output)
             case "defer":
@@ -511,7 +511,7 @@ extension PlayTools {
             throw GoogleAPIError.invalidConfiguration(reason: "Missing required argument 'refundType' (full or partial).")
         }
         if type == "full" {
-            let extra = ["refundId", "refundAmount", "currency"].filter { arguments.string($0) != nil }
+            let extra = try ["refundId", "refundAmount", "currency"].filter { try arguments.string($0) != nil }
             guard extra.isEmpty else {
                 throw GoogleAPIError.invalidConfiguration(
                     reason: "A full refund does not take \(extra.joined(separator: ", ")); remove it.")

@@ -76,7 +76,9 @@ Extracted from [ShipItSwifty](https://github.com/ShipItSwifty/shipitswifty), whi
 11. **A supplied argument must parse or fail, and never trap.** Read optional numbers, integers,
     and booleans with `ToolArguments.double`, `optionalInt`, `int`, and `bool`, which throw on a
     malformed or non-finite value. Reading a malformed `userFraction` as absent once meant a staged
-    release could ship to every user. Never convert a caller's `Double` with `Int(_:)` (it traps
+    release could ship to every user. Strings (`string`, `require`, `choice`) and `stringList` are
+    as strict: a whole number reads as its digits and a lone string as a one-item list, and any
+    other wrong type fails the call by name, so a mistyped filter is never silently dropped. Never convert a caller's `Double` with `Int(_:)` (it traps
     outside `Int`'s range; use `Int(exactly:)` or compare first), and do arithmetic on caller amounts
     with the `…ReportingOverflow` operations: a tool call must not be able to crash the process.
 
