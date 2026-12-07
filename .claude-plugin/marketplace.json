@@ -7,9 +7,12 @@
   "description": "Google Play Developer API tools and release workflows for Claude Code.",
   "plugins": [
     {
-      "name": "google-play-store",
+      "name": "shipitswifty-google-play-store",
       "source": "./plugins/google-play-store",
       "description": "Registers the google-play-store-mcp server and adds skills for release checks, staged rollouts, and review triage."
     }
-  ]
+  ],
+  "renames": {
+    "google-play-store": "shipitswifty-google-play-store"
+  }
 }

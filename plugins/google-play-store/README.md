@@ -38,8 +38,13 @@ Install the plugin from Claude Code:
 
 ```text
 /plugin marketplace add ShipItSwifty/google-play-store-mcp
-/plugin install google-play-store@shipitswifty-google-play
+/plugin install shipitswifty-google-play-store@shipitswifty-google-play
 ```
+
+If you installed the plugin as `google-play-store`, run
+`/plugin marketplace update shipitswifty-google-play` and Claude Code moves the install and its
+settings to `shipitswifty-google-play-store`. Permission rules that name its tools need the new
+prefix, `mcp__plugin_shipitswifty-google-play-store_google-play-store__`.
 
 When enabling the plugin, select a Google service account JSON key with Play Console access.
 The [service account setup instructions](https://github.com/ShipItSwifty/google-play-store-mcp/blob/main/guides/server-setup.md#service-account-setup)

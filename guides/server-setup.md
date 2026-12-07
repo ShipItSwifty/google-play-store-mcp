@@ -167,8 +167,8 @@ agent to make.
 
 ## Claude Code plugin and skills
 
-This repo is also a Claude Code plugin marketplace. The `google-play-store` plugin registers the
-MCP server and adds three skills that tell the agent how to combine the tools:
+This repo is also a Claude Code plugin marketplace. The `shipitswifty-google-play-store` plugin
+registers the MCP server and adds three skills that tell the agent how to combine the tools:
 
 | Skill | Use it for |
 |---|---|
@@ -178,7 +178,7 @@ MCP server and adds three skills that tell the agent how to combine the tools:
 
 ```text
 /plugin marketplace add ShipItSwifty/google-play-store-mcp
-/plugin install google-play-store@shipitswifty-google-play
+/plugin install shipitswifty-google-play-store@shipitswifty-google-play
 ```
 
 Install `google-play-store-mcp` on your `PATH` before enabling the plugin (on macOS,
