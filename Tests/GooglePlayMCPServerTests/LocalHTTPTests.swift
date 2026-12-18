@@ -1,4 +1,5 @@
 import Foundation
+import GoogleAuthKit
 import GooglePlayKit
 import MCP
 @preconcurrency import NIOCore
@@ -70,7 +71,7 @@ private func post(
     for (name, value) in overrides where value == nil {
         request.setValue(nil, forHTTPHeaderField: name)
     }
-    let (data, response) = try await URLSession(configuration: .ephemeral).data(for: request)
+    let (data, response) = try await URLSession(configuration: .ephemeral).cancellationSafeData(for: request)
     return (try #require(response as? HTTPURLResponse).statusCode, data)
 }
 
