@@ -1,8 +1,8 @@
 import Foundation
 import GoogleAuthKit
 import GooglePlayKit
-import GooglePlayMCPSDK
 import Logging
+import MCP
 
 #if canImport(FoundationNetworking)
 import FoundationNetworking
@@ -56,7 +56,7 @@ struct GooglePlayMCP {
 
         // Blocks while the transport runs the stdio read loop, and returns once the client closes
         // it — so the process exits with its host instead of lingering.
-        await server.waitUntilCompleted()
+        try await server.waitUntilFinished()
     }
 
     /// Shared registration for the executable and the wire-protocol checks.
@@ -70,19 +70,17 @@ struct GooglePlayMCP {
         clientProvider: @escaping PlayTools.ClientProvider
     ) async -> Server {
         let server = Server(
-            name: "google-play-store-mcp",
-            version: GooglePlayMCPVersion.current,
-            title: "Google Play",
+            info: .init(name: "google-play-store-mcp", version: GooglePlayMCPVersion.current, title: "Google Play"),
             instructions: Self.instructions(writesEnabled: writesEnabled, defaultPackageName: defaultPackageName),
             capabilities: .init(tools: .init(listChanged: false)),
             configuration: .strict
         )
 
-        await server.withMethodHandler(ListTools.self) { _ in
+        await server.setHandler(for: ListTools.self) { _, _ in
             .init(tools: PlayTools.specs(writesEnabled: writesEnabled).map(\.tool))
         }
 
-        await server.withMethodHandler(CallTool.self) { params in
+        await server.setHandler(for: CallTool.self) { params, _ in
             do {
                 return try await PlayTools.call(
                     name: params.name,
@@ -97,10 +95,10 @@ struct GooglePlayMCP {
                 throw CancellationError()
             } catch let error as GoogleAPIError {
                 try Task.checkCancellation()
-                return .init(content: [.plainText("Google Play error: \(error.localizedDescription)")], isError: true)
+                return .init(content: [.text("Google Play error: \(error.localizedDescription)")], isError: true)
             } catch {
                 try Task.checkCancellation()
-                return .init(content: [.plainText("Error: \(error.localizedDescription)")], isError: true)
+                return .init(content: [.text("Error: \(error.localizedDescription)")], isError: true)
             }
         }
 

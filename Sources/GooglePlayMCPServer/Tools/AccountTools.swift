@@ -1,7 +1,7 @@
 import Foundation
 import GoogleAuthKit
 import GooglePlayKit
-import GooglePlayMCPSDK
+import MCP
 
 /// Read tools over a developer account's users and their permissions.
 extension PlayTools {

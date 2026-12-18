@@ -1,18 +1,7 @@
 import Foundation
 import GoogleAuthKit
 import GooglePlayKit
-import GooglePlayMCPSDK
-
-extension Tool.Content {
-    /// A plain text content block.
-    ///
-    /// The SDK's `.text(_:)` / `.text(text:metadata:)` convenience factories are deprecated in
-    /// favour of the three-argument case; this keeps call sites short without reaching for a
-    /// deprecated overload.
-    static func plainText(_ text: String) -> Self {
-        .text(text: text, annotations: nil, _meta: nil)
-    }
-}
+import MCP
 
 /// One argument of a ``ToolSpec``, from which the JSON Schema is generated.
 struct ToolArgument: Sendable {
@@ -367,9 +356,6 @@ struct ToolArguments: Sendable {
         case .string(let text):
             let shown = text.count > maxReceivedLength ? "\(text.prefix(maxReceivedLength))…" : text
             return "the string \"\(shown)\""
-        case .data:
-            // The SDK decodes a string shaped like `data:…,…` as data, so the text itself is gone.
-            return "a string read as a data URL"
         case .array(let items):
             return items.count == 1 ? "an array of 1 item" : "an array of \(items.count) items"
         case .object(let members):
@@ -459,9 +445,9 @@ struct ToolSpec: Sendable {
 
         return Tool(
             name: name,
-            title: title,
             description: description,
             inputSchema: .object(schema),
+            title: title,
             annotations: .init(
                 title: title,
                 readOnlyHint: isReadOnly,

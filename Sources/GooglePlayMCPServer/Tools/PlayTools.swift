@@ -1,7 +1,7 @@
 import Foundation
 import GoogleAuthKit
 import GooglePlayKit
-import GooglePlayMCPSDK
+import MCP
 
 /// The catalog of MCP tools exposed over the Google Play Developer API, and the dispatcher
 /// that serves them.

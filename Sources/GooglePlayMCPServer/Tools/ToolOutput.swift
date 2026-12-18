@@ -1,5 +1,5 @@
 import GooglePlayKit
-import GooglePlayMCPSDK
+import MCP
 
 extension CallTool.Result {
     /// A result carrying readable text for the model and the same data as `structuredContent`.
@@ -9,7 +9,7 @@ extension CallTool.Result {
     /// support it exact values (full version-code lists, fractions as numbers) with no text to
     /// parse.
     static func rendered<Output: Codable>(_ text: String, structured output: Output) throws -> Self {
-        try Self(content: [.plainText(text)], structuredContent: output)
+        try Self(content: [.text(text)], structuredContent: output)
     }
 }
 

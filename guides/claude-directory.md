@@ -68,15 +68,9 @@ Older clients continue to use `initialize` and their existing response shapes.
 Strict legacy clients must wait for initialization to complete. An unsupported
 version answers with `-32022` and the versions the server does support.
 
-Upstream's latest published Swift SDK,
-[0.12.1](https://github.com/modelcontextprotocol/swift-sdk/releases), implements
-the `initialize`-based revisions only. The package therefore builds a patched copy
-of that SDK from `Vendor/swift-sdk` as an internal target; see
-[the vendor notes](../Vendor/swift-sdk/README.md) for the scope of the changes.
-It also decodes the object-valued experimental capabilities some hosts send
-during initialization. A vendored target, unlike a branch or revision dependency,
-keeps the libraries installable through a version tag. Return to the upstream SDK
-once a release serves both protocol eras.
+The server uses the [Swift MCP SDK](https://github.com/modelcontextprotocol/swift-sdk/releases/tag/1.0.0)
+from version 1.0.0 through SwiftPM. It accepts object-valued experimental
+capabilities during initialization.
 
 The server advertises tools only: no resources, prompts, subscriptions,
 elicitation, MCP Apps, Tasks, or other extensions. Stdio is the only transport.

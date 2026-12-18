@@ -1,7 +1,7 @@
 import Foundation
 import GoogleAuthKit
 import GooglePlayKit
-import GooglePlayMCPSDK
+import MCP
 
 /// Read tools for release artifacts and device tooling: a track's releases without an edit,
 /// expansion files, APKs generated from a bundle, app recovery actions, device tier configs, and

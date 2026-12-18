@@ -1,7 +1,7 @@
 import Foundation
 import GoogleAuthKit
 import GooglePlayKit
-import GooglePlayMCPSDK
+import MCP
 
 /// Store presence tools: localized listings, listing images, app details, track testers, and
 /// track country availability.

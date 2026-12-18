@@ -1,7 +1,7 @@
 import Foundation
 import GoogleAuthKit
 import GooglePlayKit
-import GooglePlayMCPSDK
+import MCP
 import Testing
 
 @testable import GooglePlayMCPServer
@@ -21,8 +21,8 @@ private func withinDeadline<T: Sendable>(_ operation: @escaping @Sendable () asy
 }
 
 private let modernMeta: [String: Value] = [
-    ProtocolMetadataKey.protocolVersion: .string("2026-07-28"),
-    ProtocolMetadataKey.clientCapabilities: .object([:]),
+    MetaKey.protocolVersion: .string("2026-07-28"),
+    MetaKey.clientCapabilities: .object([:]),
 ]
 
 private func requestData(_ method: String, id: Value = .int(1), params: [String: Value] = [:], modern: Bool = true) throws -> Data {
@@ -53,7 +53,7 @@ private func withWireServer(
     writesEnabled: Bool = false,
     _ operation: @Sendable (WireHarness, Server) async throws -> Void
 ) async throws {
-    let pair = await InMemoryTransport.createConnectedPair()
+    let pair = InMemoryTransport.makePair()
     let server = await GooglePlayMCP.makeServer(
         writesEnabled: writesEnabled,
         clientProvider: stubClientProvider { _ in (200, #"{"reviews":[]}"#) }
@@ -77,7 +77,7 @@ struct ModernProtocolTests {
         try await withWireServer { wire, server in
             let started = AsyncStream<Void>.makeStream()
             let cancelled = AsyncStream<Void>.makeStream()
-            await server.withMethodHandler(ContextProbe.self) { _ in
+            await server.setHandler(for: ContextProbe.self) { _, _ in
                 started.continuation.yield(())
                 do { try await Task.sleep(for: .seconds(30)) } catch {
                     cancelled.continuation.yield(())
@@ -89,12 +89,12 @@ struct ModernProtocolTests {
                 var iterator = started.stream.makeAsyncIterator()
                 _ = try #require(await iterator.next())
             }
-            try await wire.transport.send(JSONEncoder().encode(CancelledNotification.message(.init(requestId: .number(1)))))
+            try await wire.transport.send(JSONEncoder().encode(CancelledNotification.message(.init(requestID: .number(1)))))
             try await withinDeadline {
                 var iterator = cancelled.stream.makeAsyncIterator()
                 _ = try #require(await iterator.next())
             }
-            await server.withMethodHandler(ContextProbe.self) { _ in
+            await server.setHandler(for: ContextProbe.self) { _, _ in
                 try await Task.sleep(for: .milliseconds(30))
                 return .object([:])
             }
@@ -114,7 +114,7 @@ struct ModernProtocolTests {
             let result = try #require(discover["result"]?.objectValue)
             #expect(result["resultType"] == .string("complete"))
             #expect(result["supportedVersions"]?.arrayValue?.contains(.string("2026-07-28")) == true)
-            let serverInfo = result["_meta"]?.objectValue?[ProtocolMetadataKey.serverInfo]?.objectValue
+            let serverInfo = result["_meta"]?.objectValue?[MetaKey.serverInfo]?.objectValue
             #expect(serverInfo?["name"] == .string("google-play-store-mcp"))
             #expect(serverInfo?["title"] == .string("Google Play"))
             #expect(result["instructions"]?.stringValue?.contains("play_release_overview") == true)
@@ -258,7 +258,7 @@ struct ModernProtocolTests {
     func versionMismatch() async throws {
         try await withWireServer { wire, _ in
             var meta = modernMeta
-            meta[ProtocolMetadataKey.protocolVersion] = .string("2099-01-01")
+            meta[MetaKey.protocolVersion] = .string("2099-01-01")
             let response = try await wire.call("tools/list", params: ["_meta": .object(meta)])
             let error = try #require(response["error"]?.objectValue)
             #expect(error["code"] == .int(-32_022))
@@ -267,23 +267,23 @@ struct ModernProtocolTests {
         }
     }
 
-    @Test("Missing metadata and malformed parameters are invalid params, never silent or internal errors")
+    @Test("Strict mode rejects uninitialized legacy requests and malformed modern parameters")
     func malformedRequests() async throws {
         try await withWireServer { wire, _ in
             let malformedMetadata: [[String: Value]] = [
-                [:], [ProtocolMetadataKey.protocolVersion: .string("2026-07-28")],
-                [ProtocolMetadataKey.protocolVersion: .int(2), ProtocolMetadataKey.clientCapabilities: .object([:])],
+                [MetaKey.protocolVersion: .string("2026-07-28")],
+                [MetaKey.protocolVersion: .int(2), MetaKey.clientCapabilities: .object([:])],
             ]
             for meta in malformedMetadata {
                 let response = try await wire.call("server/discover", params: ["_meta": .object(meta)])
                 #expect(response["error"]?.objectValue?["code"] == .int(-32_602))
             }
+            let empty = try await wire.call("server/discover", params: ["_meta": .object([:])])
             let missing = try await wire.call("tools/list", modern: false)
-            #expect(missing["error"]?.objectValue?["code"] == .int(-32_602))
-            // Before any handshake the error names both ways forward, not just the modern one.
-            let message = try #require(missing["error"]?.objectValue?["message"]?.stringValue)
-            #expect(message.contains("send initialize first"))
-            #expect(message.contains("params._meta"))
+            #expect(empty["error"]?.objectValue?["code"] == .int(-32_601))
+            let error = try #require(missing["error"]?.objectValue)
+            #expect(error["code"] == .int(-32_600))
+            #expect(error["message"]?.stringValue?.contains("not initialized") == true)
             let malformed = try await wire.call("tools/call", params: ["name": .int(7)])
             #expect(malformed["error"]?.objectValue?["code"] == .int(-32_602))
             // Processing continues after errors.
@@ -305,12 +305,11 @@ struct ModernProtocolTests {
     @Test("Per-request client capabilities remain independent on the same process")
     func independentCapabilities() async throws {
         try await withWireServer { wire, server in
-            await server.withMethodHandler(ContextProbe.self) { _ in
-                let metadata = try #require(Server.currentHandlerContext?.protocolMetadata)
-                return .object(["hasRoots": .bool(metadata.clientCapabilities.roots != nil)])
+            await server.setHandler(for: ContextProbe.self) { _, context in
+                return .object(["hasRoots": .bool(context.clientCapabilities?.roots != nil)])
             }
             var meta = modernMeta
-            meta[ProtocolMetadataKey.clientCapabilities] = .object(["roots": .object([:])])
+            meta[MetaKey.clientCapabilities] = .object(["roots": .object([:])])
             let withRoots = try await wire.call(ContextProbe.name, params: ["_meta": .object(meta)])
             let withoutRoots = try await wire.call(ContextProbe.name)
             #expect(withRoots["result"]?.objectValue?["hasRoots"] == .bool(true))
@@ -342,7 +341,7 @@ struct ModernProtocolTests {
     }
 }
 
-private enum ContextProbe: GooglePlayMCPSDK.Method {
+private enum ContextProbe: MCP.Method {
     static let name = "test/context"
     typealias Parameters = Value
     typealias Result = Value
