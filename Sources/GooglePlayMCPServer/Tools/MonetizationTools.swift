@@ -1,7 +1,7 @@
 import Foundation
 import GoogleAuthKit
 import GooglePlayKit
-import GooglePlayMCPSDK
+import MCP
 
 /// Product catalog read tools: subscriptions and their offers, one-time products and their
 /// offers, the older in-app products, and regional price conversion. None of these reads need

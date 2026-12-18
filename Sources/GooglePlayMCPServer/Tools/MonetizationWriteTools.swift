@@ -1,7 +1,7 @@
 import Foundation
 import GoogleAuthKit
 import GooglePlayKit
-import GooglePlayMCPSDK
+import MCP
 
 /// Product catalog write tools. None are edit-scoped: each change applies as soon as Google
 /// accepts it, with no edit to commit and nothing to roll back, so none takes the commit

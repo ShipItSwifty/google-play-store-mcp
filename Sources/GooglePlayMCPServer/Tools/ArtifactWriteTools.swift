@@ -1,7 +1,7 @@
 import Foundation
 import GoogleAuthKit
 import GooglePlayKit
-import GooglePlayMCPSDK
+import MCP
 
 /// Write tools for release artifacts and device tooling. The edit-scoped ones (tracks,
 /// deobfuscation files, expansion files, externally hosted APKs) commit one edit each and take

@@ -1,7 +1,7 @@
 import Foundation
 import GoogleAuthKit
 import GooglePlayKit
-import GooglePlayMCPSDK
+import MCP
 import Testing
 
 @testable import GooglePlayMCPServer
@@ -405,6 +405,7 @@ struct WrongTypedArgumentTests {
     func stringConversions() throws {
         let parsed = try arguments(#"{"track": "beta", "id": 1234567890123456789, "negative": -7}"#)
         #expect(try parsed.string("track") == "beta")
+        #expect(try arguments(#"{"track":"data:,beta"}"#).string("track") == "data:,beta")
         #expect(try parsed.string("id") == "1234567890123456789")
         #expect(try parsed.string("negative") == "-7")
 
@@ -437,7 +438,6 @@ struct WrongTypedArgumentTests {
             (#"["beta"]"#, "an array of 1 item."),
             (#"[]"#, "an array of 0 items."),
             (#"{"name": "beta", "kind": "x"}"#, "an object with 2 keys."),
-            (#""data:,beta""#, "a string read as a data URL."),
         ])
     func stringRefusals(raw: String, received: String) throws {
         let parsed = try arguments(#"{"track": \#(raw)}"#)
