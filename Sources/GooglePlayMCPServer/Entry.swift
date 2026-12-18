@@ -46,6 +46,7 @@ struct GooglePlayMCP {
 
         let server = try await makeServer(
             writesEnabled: writesEnabled,
+            requireApproval: ProcessInfo.processInfo.environment["GOOGLE_PLAY_REQUIRE_APPROVAL"] == "1",
             defaultPackageName: PlayTools.defaultPackageName(),
             clientProvider: { try clients.client() }
         )
@@ -66,14 +67,18 @@ struct GooglePlayMCP {
     /// handshake before ordinary requests.
     static func makeServer(
         writesEnabled: Bool,
+        requireApproval: Bool = false,
         defaultPackageName: String? = nil,
         clientProvider: @escaping PlayTools.ClientProvider
     ) async throws -> Server {
+        let approval = WriteApproval()
+        var protection = RequestStateProtection.ephemeral(timeToLive: .seconds(300))
+        protection.consume = { id, expiry in await approval.consume(id, expiry: expiry) }
         let server = Server(
             info: .init(name: "google-play-store-mcp", version: GooglePlayMCPVersion.current, title: "Google Play"),
             instructions: Self.instructions(writesEnabled: writesEnabled, defaultPackageName: defaultPackageName),
             capabilities: .init(tools: .init(listChanged: false)),
-            configuration: .strict
+            configuration: .strict, requestStateProtection: protection
         )
 
         let skills = try embeddedSkills.keys.sorted().map { name in
@@ -86,6 +91,11 @@ struct GooglePlayMCP {
         }
 
         await server.setHandler(for: CallTool.self) { params, context in
+            if requireApproval, writesEnabled, PlayTools.writeSpecs.contains(where: { $0.name == params.name }),
+                let response = WriteApproval.check(params, context: context, defaultPackage: defaultPackageName)
+            {
+                return response
+            }
             do {
                 return try await OperationProgress.$report.withValue({ value, message in
                     try? await context.reportProgress(value, total: 100, message: message)
@@ -254,6 +264,8 @@ struct GooglePlayMCP {
 
         Optional: GOOGLE_PLAY_PACKAGE_NAME sets the package used when a tool call omits
         packageName. An explicit packageName argument always wins.
+
+        Optional: GOOGLE_PLAY_REQUIRE_APPROVAL=1 asks for approval before each enabled write.
 
         Optional: GOOGLE_PLAY_ENABLE_WRITES=1 additionally advertises every write tool
         (upload and release, promote between tracks, update, halt, resume, or complete a

@@ -51,11 +51,12 @@ private struct WireHarness: Sendable {
 
 private func withWireServer(
     writesEnabled: Bool = false,
+    requireApproval: Bool = false,
     _ operation: @Sendable (WireHarness, Server) async throws -> Void
 ) async throws {
     let pair = InMemoryTransport.makePair()
     let server = try await GooglePlayMCP.makeServer(
-        writesEnabled: writesEnabled,
+        writesEnabled: writesEnabled, requireApproval: requireApproval,
         clientProvider: stubClientProvider { _ in (200, #"{"reviews":[]}"#) }
     )
     try await server.start(transport: pair.server)
@@ -72,6 +73,27 @@ private func withWireServer(
 
 @Suite("Modern and legacy MCP wire protocol", .serialized)
 struct ModernProtocolTests {
+    @Test("Write approval requires an explicit response and cannot be replayed")
+    func approval() async throws {
+        try await withWireServer(writesEnabled: true, requireApproval: true) { wire, _ in
+            var args: [String: Value] = ["name": "play_manage_order", "arguments": ["packageName": "com.example.app"]]
+            let unavailable = try await wire.call("tools/call", params: args)
+            #expect(unavailable["result"]?.objectValue?["isError"] == .bool(true))
+            var meta = modernMeta
+            meta[MetaKey.clientCapabilities] = ["elicitation": ["form": [:]]]
+            args["_meta"] = .object(meta)
+            let challenge = try await wire.call("tools/call", params: args)
+            let state = try #require(challenge["result"]?.objectValue?["requestState"])
+            args["requestState"] = state
+            args["inputResponses"] = ["approval": ["action": "accept", "content": ["approve": true]]]
+            let accepted = try await wire.call("tools/call", params: args)
+            let text = accepted["result"]?.objectValue?["content"]?.arrayValue?.first?.objectValue?["text"]?.stringValue
+            #expect(text?.contains("action") == true || text?.contains("orderId") == true || text?.contains("confirm") == true)
+            let replay = try await wire.call("tools/call", params: args)
+            #expect(replay["error"]?.objectValue?["code"] == .int(-32_602))
+        }
+    }
+
     @Test("Progress is ordered and echoes only the requesting token")
     func progress() async throws {
         try await withWireServer { wire, _ in
