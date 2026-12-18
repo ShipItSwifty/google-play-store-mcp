@@ -106,6 +106,28 @@ private func connect(to port: Int) async throws -> Channel {
         .connect(host: "127.0.0.1", port: port).get()
 }
 
+private let refusalCases: [(HTTPRequestHead, Int)] = [
+    (head(uri: "/"), 404),
+    (head(uri: "/mcp/server-card"), 404),
+    (head(uri: "/mcp?x=1"), 404),
+    (head(method: .GET), 405),
+    (head(method: .DELETE), 405),
+    (head(overriding: [("Host", "localhost:8765")]), 403),
+    (head(overriding: [("Host", "127.0.0.1:9999")]), 403),
+    (head(overriding: [("Host", "127.0.0.1")]), 403),
+    (head(overriding: [("Host", nil)]), 403),
+    (head(overriding: [("Origin", "http://127.0.0.1:8765")]), 403),
+    (head(overriding: [("Origin", "https://example.test")]), 403),
+    (head(overriding: [("Authorization", nil)]), 401),
+    (head(overriding: [("Authorization", "Bearer " + String(repeating: "x", count: 40))]), 401),
+    (head(overriding: [("Authorization", "Bearer " + String(repeating: "t", count: 39))]), 401),
+    (head(overriding: [("Authorization", "Bearer " + String(repeating: "t", count: 41))]), 401),
+    (head(overriding: [("Authorization", token)]), 401),
+    (head(overriding: [("Authorization", "bearer " + token)]), 401),
+    (head(overriding: [("MCP-Protocol-Version", nil)]), 400),
+    (head(overriding: [("MCP-Protocol-Version", "2025-11-25")]), 400),
+]
+
 @Suite("Loopback HTTP transport", .serialized)
 struct LocalHTTPTests {
     @Test("A well-formed request passes every check")
@@ -115,27 +137,7 @@ struct LocalHTTPTests {
 
     @Test(
         "A request is refused with the status of the first check it fails",
-        arguments: [
-            (head(uri: "/"), 404),
-            (head(uri: "/mcp/server-card"), 404),
-            (head(uri: "/mcp?x=1"), 404),
-            (head(method: .GET), 405),
-            (head(method: .DELETE), 405),
-            (head(overriding: [("Host", "localhost:8765")]), 403),
-            (head(overriding: [("Host", "127.0.0.1:9999")]), 403),
-            (head(overriding: [("Host", "127.0.0.1")]), 403),
-            (head(overriding: [("Host", nil)]), 403),
-            (head(overriding: [("Origin", "http://127.0.0.1:8765")]), 403),
-            (head(overriding: [("Origin", "https://example.test")]), 403),
-            (head(overriding: [("Authorization", nil)]), 401),
-            (head(overriding: [("Authorization", "Bearer " + String(repeating: "x", count: 40))]), 401),
-            (head(overriding: [("Authorization", "Bearer " + String(repeating: "t", count: 39))]), 401),
-            (head(overriding: [("Authorization", "Bearer " + String(repeating: "t", count: 41))]), 401),
-            (head(overriding: [("Authorization", token)]), 401),
-            (head(overriding: [("Authorization", "bearer " + token)]), 401),
-            (head(overriding: [("MCP-Protocol-Version", nil)]), 400),
-            (head(overriding: [("MCP-Protocol-Version", "2025-11-25")]), 400),
-        ])
+        arguments: refusalCases)
     func rejected(request: HTTPRequestHead, status: Int) throws {
         #expect(try configuration().rejection(for: request) == status)
     }
