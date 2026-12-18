@@ -126,6 +126,7 @@ struct ModernProtocolTests {
     func bundledSkills() async throws {
         try await withWireServer { wire, _ in
             let list = try await wire.call("skills/list")
+            #expect(list["result"]?.objectValue?["ttlMs"] == .int(300_000))
             let entries = try #require(list["result"]?.objectValue?["skills"]?.arrayValue)
             #expect(entries.count == 3)
             for name in ["play-release-check", "play-review-triage", "play-rollout"] {
@@ -230,7 +231,7 @@ struct ModernProtocolTests {
             let list = try await wire.call("tools/list")
             let result = try #require(list["result"]?.objectValue)
             #expect(result["resultType"] == .string("complete"))
-            #expect(result["ttlMs"] == .int(0))
+            #expect(result["ttlMs"] == .int(60_000))
             #expect(result["cacheScope"] == .string("private"))
 
             let tool = try await wire.call(

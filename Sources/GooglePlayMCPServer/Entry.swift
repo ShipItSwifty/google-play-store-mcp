@@ -78,7 +78,14 @@ struct GooglePlayMCP {
             info: .init(name: "google-play-store-mcp", version: GooglePlayMCPVersion.current, title: "Google Play"),
             instructions: Self.instructions(writesEnabled: writesEnabled, defaultPackageName: defaultPackageName),
             capabilities: .init(tools: .init(listChanged: false)),
-            configuration: .strict, requestStateProtection: protection
+            configuration: [
+                .strict,
+                .cacheHints([
+                    ListTools.name: .init(timeToLive: .seconds(60), scope: .private),
+                    ListSkills.name: .init(timeToLive: .seconds(300), scope: .private),
+                    GetSkill.name: .init(timeToLive: .seconds(300), scope: .private),
+                ]),
+            ], requestStateProtection: protection
         )
 
         let skills = try embeddedSkills.keys.sorted().map { name in

@@ -61,9 +61,9 @@ modern request must include `params._meta` with:
 ```
 
 `server/discover` reports supported versions, capabilities, instructions, and
-identity metadata. Ordinary modern results have `resultType: "complete"`;
-cacheable results use `ttlMs: 0` and `cacheScope: "private"` as conservative
-defaults, because the advertised catalog depends on the configured write gate.
+identity metadata. Ordinary modern results have `resultType: "complete"`.
+Clients can privately cache the tool list for 60 seconds and skill metadata for
+five minutes. Discovery and live Play results remain uncached.
 Older clients continue to use `initialize` and their existing response shapes.
 Strict legacy clients must wait for initialization to complete. An unsupported
 version answers with `-32022` and the versions the server does support.
