@@ -24,7 +24,24 @@ enum GooglePlayMCPVersion {
 /// `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON_PATH`, or `GOOGLE_APPLICATION_CREDENTIALS`.
 @main
 struct GooglePlayMCP {
-    static func main() async throws {
+    static func main() async {
+        do {
+            try await run()
+        } catch {
+            FileHandle.standardError.write(Data("google-play-store-mcp: \(Self.describe(error))\n".utf8))
+            exit(1)
+        }
+    }
+
+    /// A one-line reason for a startup failure, for standard error.
+    ///
+    /// Without this a throw out of `main` ends in a runtime trap with a backtrace, which reads as
+    /// a crash when the cause is a missing token or a port that is taken.
+    static func describe(_ error: any Error) -> String {
+        (error as? any LocalizedError)?.errorDescription ?? "\(error)"
+    }
+
+    private static func run() async throws {
         switch CLIMode(arguments: CommandLine.arguments) {
         case .version:
             print(GooglePlayMCPVersion.current)
