@@ -72,8 +72,9 @@ The server uses the [Swift MCP SDK](https://github.com/modelcontextprotocol/swif
 from version 1.0.0 through SwiftPM. It accepts object-valued experimental
 capabilities during initialization.
 
-The server advertises tools only: no resources, prompts, subscriptions,
-elicitation, MCP Apps, Tasks, or other extensions. Stdio is the only transport.
+The server serves the three plugin workflows through `skills/list` and as
+read-only resources. Run `python3 scripts/embed-skills.py` after editing the
+plugin Markdown so standalone binaries include the same workflows.
 HTTP is needed for hosted access from chat, not for the protocol revision itself.
 
 ## Hosted connector work
