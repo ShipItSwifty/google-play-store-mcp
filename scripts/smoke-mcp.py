@@ -81,7 +81,7 @@ def smoke(binary, legacy):
         assert "play_manage_user" not in names, names
         assert all(tool["title"] and tool["annotations"]["readOnlyHint"] for tool in tools["tools"])
         if not legacy:
-            assert tools["ttlMs"] == 0 and tools["cacheScope"] == "private"
+            assert tools["ttlMs"] == 60000 and tools["cacheScope"] == "private"
         # Without credentials a tool call must answer with a readable tool error, not a protocol error.
         called = call("tools/call", {"name": "play_list_tracks", "arguments": {"packageName": "com.example.app"}})
         assert called["isError"] is True, called
