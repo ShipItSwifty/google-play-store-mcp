@@ -73,6 +73,32 @@ private func withWireServer(
 
 @Suite("Modern and legacy MCP wire protocol", .serialized)
 struct ModernProtocolTests {
+    @Test("Task-capable clients can poll a background overview for its tool result")
+    func taskLifecycle() async throws {
+        try await withWireServer { wire, _ in
+            var meta = modernMeta
+            meta[MetaKey.clientCapabilities] = ["extensions": ["io.modelcontextprotocol/tasks": [:]]]
+            let created = try await wire.call(
+                "tools/call",
+                params: [
+                    "_meta": .object(meta), "name": "play_release_overview", "arguments": ["packageName": "invalid"],
+                ])
+            let id = try #require(created["result"]?.objectValue?["taskId"])
+            try await withinDeadline { [meta] in
+                while true {
+                    let response = try await wire.call("tasks/get", params: ["_meta": .object(meta), "taskId": id])
+                    let task = try #require(response["result"]?.objectValue)
+                    if task["status"] != .string("working") {
+                        #expect(task["status"] == .string("completed"))
+                        #expect(task["result"]?.objectValue?["isError"] == .bool(true))
+                        return
+                    }
+                    try await Task.sleep(for: .milliseconds(20))
+                }
+            }
+        }
+    }
+
     @Test("Write approval requires an explicit response and cannot be replayed")
     func approval() async throws {
         try await withWireServer(writesEnabled: true, requireApproval: true) { wire, _ in

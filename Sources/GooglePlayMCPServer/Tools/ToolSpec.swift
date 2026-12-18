@@ -428,6 +428,16 @@ struct ToolSpec: Sendable {
     }
 
     /// The MCP tool advertised to the host, with its schema generated from ``arguments``.
+    private var supportsTasks: Bool {
+        switch name {
+        case "play_upload_and_release", "play_upload_images", "play_download_apk",
+            "play_upload_internal_sharing_artifact", "play_upload_deobfuscation_file",
+            "play_release_overview", "play_vitals_overview":
+            true
+        default: false
+        }
+    }
+
     var tool: Tool {
         var properties: [String: Value] = [:]
         for argument in arguments {
@@ -456,7 +466,7 @@ struct ToolSpec: Sendable {
                 // Every tool talks to Google's servers, whose state this server does not own.
                 openWorldHint: true
             ),
-            outputSchema: ToolOutputSchema.output(for: name)
+            outputSchema: ToolOutputSchema.output(for: name), execution: supportsTasks ? .taskOptional : nil
         )
     }
 }
