@@ -336,6 +336,8 @@ scripts/coverage-gate.sh
 xcrun swift-format lint --recursive --strict --configuration .swift-format Sources Tests
 
 python3 scripts/check-plugin.py
+# The plugin launcher refuses to start a server too old to ask for write approval.
+scripts/check-launcher.sh
 # Every Google API method mapped once in guides/tools.md (not run in CI).
 python3 scripts/check-coverage.py
 

@@ -34,6 +34,9 @@ jobs:
             --configuration .swift-format \
             Sources Tests
 
+      - name: Plugin launcher fails closed without approval support
+        run: scripts/check-launcher.sh
+
   macos:
     name: Build & Test (macOS)
     needs: lint
