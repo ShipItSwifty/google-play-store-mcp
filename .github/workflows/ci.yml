@@ -78,7 +78,7 @@ jobs:
       - name: Coverage gate
         env:
           # Line-coverage floor. Raise this as coverage climbs; never lower it
-          # without a deliberate reason. Current: ~90%.
+          # without a deliberate reason. Current: ~94%.
           MIN_LINE_COVERAGE: "85"
         run: scripts/coverage-gate.sh
 

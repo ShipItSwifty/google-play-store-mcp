@@ -71,15 +71,21 @@ also needs the Play Developer Reporting API enabled.
 ## Coverage
 
 `scripts/coverage-gate.sh` enforces a line-coverage floor over product code only. CI sets
-`MIN_LINE_COVERAGE: "85"`; actual coverage is ~87%. Raise the floor as coverage climbs.
+`MIN_LINE_COVERAGE: "85"`; actual coverage is ~94%. Raise the floor as coverage climbs.
 
 ## Releasing
 
 Tag with bare SemVer — no `v` prefix:
 
 ```bash
-git tag 0.1.0 && git push origin 0.1.0
+git tag -a 0.4.0 -m "Subject line" -m "Release notes: what changed and why."
+git push origin 0.4.0
 ```
+
+Use an annotated tag with a message body: the release workflow publishes the body as the release
+notes, and a lightweight tag (`git tag 0.4.0`) gets only auto-generated notes. Bump
+`plugins/google-play-store/.claude-plugin/plugin.json` to the same version in the commit being
+tagged, or the workflow's plugin-version check fails.
 
 The release workflow stamps the version into `Entry.swift`, builds a macOS universal binary and a
 static Linux binary, attests both, and publishes a GitHub release.
