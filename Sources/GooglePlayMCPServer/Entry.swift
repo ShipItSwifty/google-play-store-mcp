@@ -39,15 +39,17 @@ struct GooglePlayMCP {
         var log = Logger(label: "google-play-store-mcp")
         log.logLevel = .info
 
+        let environment = ProcessInfo.processInfo.environment
         let question = try LocalAssistant.question(arguments: CommandLine.arguments)
         let writesEnabled = question == nil && PlayTools.writesEnabled()
+        let http = CommandLine.arguments.contains("--http") ? try LocalHTTP(environment: environment) : nil
 
         // One client for the life of the process, so its OAuth2 token is reused across calls.
         let clients = CachedClientProvider(Self.makeClient)
 
         let server = try await makeServer(
             writesEnabled: writesEnabled,
-            requireApproval: ProcessInfo.processInfo.environment["GOOGLE_PLAY_REQUIRE_APPROVAL"] == "1",
+            requireApproval: environment["GOOGLE_PLAY_REQUIRE_APPROVAL"] == "1",
             defaultPackageName: PlayTools.defaultPackageName(),
             clientProvider: { try clients.client() }
         )
@@ -57,8 +59,9 @@ struct GooglePlayMCP {
             return
         }
 
-        if CommandLine.arguments.contains("--http") {
-            try await LocalHTTP.serve(server: server, environment: ProcessInfo.processInfo.environment)
+        if let http {
+            log.info("starting local HTTP (writes \(writesEnabled ? "enabled" : "disabled"))")
+            try await LocalHTTP.serve(server: server, configuration: http, logger: log)
             return
         }
 
