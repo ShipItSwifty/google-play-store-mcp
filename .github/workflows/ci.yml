@@ -16,8 +16,10 @@ concurrency:
 jobs:
   lint:
     name: Format Lint
-    runs-on: macos-26
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
+    container:
+      image: swift:6.3-noble
     steps:
       - uses: actions/checkout@v7
         with:
@@ -28,7 +30,7 @@ jobs:
 
       - name: swift-format lint (strict)
         run: |
-          xcrun swift-format lint --recursive --strict \
+          swift format lint --recursive --strict \
             --configuration .swift-format \
             Sources Tests
 
@@ -126,7 +128,6 @@ jobs:
 
   linux:
     name: Build & Test (Linux)
-    needs: lint
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     container:
