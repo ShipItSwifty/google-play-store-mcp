@@ -164,6 +164,11 @@ jobs:
       - name: Build static release binary
         run: swift build -c release --product google-play-store-mcp --static-swift-stdlib
 
+      - name: Install Python for the smoke tests
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends python3
+
       - name: Smoke test static binary
         run: |
           python3 scripts/smoke-mcp.py "$PWD/.build/release/google-play-store-mcp"
