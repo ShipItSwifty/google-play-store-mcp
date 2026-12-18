@@ -105,6 +105,9 @@ jobs:
           lipo -info google-play-store-mcp
           lipo -archs google-play-store-mcp | tr ' ' '\n' | sort | tr '\n' ' ' | grep -qx 'arm64 x86_64 '
 
+      - name: Check linked libraries
+        run: scripts/check-macos-binary.sh google-play-store-mcp
+
       - name: Smoke test universal binary
         run: |
           python3 scripts/smoke-mcp.py "$PWD/google-play-store-mcp"

@@ -5,7 +5,7 @@ import PackageDescription
 
 let package = Package(
     name: "google-play-store-mcp",
-    platforms: [.macOS(.v15)],
+    platforms: [.macOS(.v26)],
     products: [
         // Google service-account auth: credentials, RS256 JWT, OAuth2, workload identity federation.
         .library(name: "GoogleAuthKit", targets: ["GoogleAuthKit"]),

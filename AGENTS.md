@@ -224,6 +224,11 @@ Extracted from [ShipItSwifty](https://github.com/ShipItSwifty/shipitswifty), whi
 - **The SDK is pinned to the 1.x line** (`from: "1.0.0"`), which commits to source compatibility
   within the major version. Check its release notes before raising the pin, and rerun
   `ModernProtocolTests` and `LocalHTTPTests`.
+- **The macOS floor is 26 for the whole package, on purpose.** The SDK's graph (swift-nio
+  `ByteBuffer`, swift-collections `Deque`) uses `Span`; built for an older macOS, the binary
+  links `@rpath/libswiftCompatibilitySpan.dylib`, which only the build machine's toolchain
+  provides, so the Homebrew binary would not launch. `scripts/check-macos-binary.sh` fails CI
+  and the release when the binary links anything outside `/usr/lib` and `/System`.
 
 ## Adding an MCP tool
 

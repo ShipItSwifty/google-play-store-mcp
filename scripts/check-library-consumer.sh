@@ -27,7 +27,7 @@ for crypto_version in 4.5.2 5.0.0; do
 // swift-tools-version: 6.3
 import PackageDescription
 let package = Package(
-    name: "Consumer", platforms: [.macOS(.v15)],
+    name: "Consumer", platforms: [.macOS(.v26)],
     dependencies: [
         .package(url: "file://$check_dir/package", exact: "0.0.0"),
         .package(url: "https://github.com/apple/swift-crypto", exact: "$crypto_version"),
