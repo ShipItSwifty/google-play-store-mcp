@@ -26,6 +26,15 @@ struct EntryTests {
         #expect(CLIMode(arguments: arguments) == expected)
     }
 
+    @Test("HTTP startup rejects missing credentials, short tokens and invalid ports")
+    func httpConfiguration() throws {
+        let valid = ["GOOGLE_PLAY_HTTP_TOKEN": String(repeating: "a", count: 32)]
+        #expect(try LocalHTTP(environment: valid).port == 8765)
+        for environment in [[:], ["GOOGLE_PLAY_HTTP_TOKEN": "short"], valid.merging(["GOOGLE_PLAY_HTTP_PORT": "65536"]) { _, new in new }] {
+            #expect(throws: GoogleAPIError.self) { try LocalHTTP(environment: environment) }
+        }
+    }
+
     @Test("the version string is non-empty")
     func versionIsNonEmpty() {
         #expect(!GooglePlayMCPVersion.current.isEmpty)

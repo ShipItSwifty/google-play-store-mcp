@@ -89,6 +89,7 @@ jobs:
           # are needed. Closing stdin must end the process, so this also asserts the server
           # exits with its host.
           python3 scripts/smoke-mcp.py "$BIN"
+          python3 scripts/smoke-http.py "$BIN"
 
   linux:
     name: Build & Test (Linux)
