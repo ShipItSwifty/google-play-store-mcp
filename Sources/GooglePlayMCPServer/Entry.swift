@@ -92,6 +92,7 @@ struct GooglePlayMCP {
             try SkillPackage(path: name, files: ["SKILL.md": Data(embeddedSkills[name, default: ""].utf8)])
         }
         await server.serveSkills(skills)
+        await server.serveTasks(with: TaskManager(configuration: [.defaultTimeToLive(.seconds(600))]))
 
         await server.setHandler(for: ListTools.self) { _, _ in
             .init(tools: PlayTools.specs(writesEnabled: writesEnabled).map(\.tool))
@@ -103,28 +104,30 @@ struct GooglePlayMCP {
             {
                 return response
             }
-            do {
-                return try await OperationProgress.$report.withValue({ value, message in
-                    try? await context.reportProgress(value, total: 100, message: message)
-                }) {
-                    return try await PlayTools.call(
-                        name: params.name,
-                        arguments: params.arguments ?? [:],
-                        writesEnabled: writesEnabled,
-                        defaultPackageName: defaultPackageName,
-                        clientProvider: clientProvider
-                    )
+            return try await context.runAsTask { task in
+                do {
+                    return try await OperationProgress.$report.withValue({ value, message in
+                        try? await task.reportProgress(value, total: 100, message: message)
+                    }) {
+                        return try await PlayTools.call(
+                            name: params.name,
+                            arguments: params.arguments ?? [:],
+                            writesEnabled: writesEnabled,
+                            defaultPackageName: defaultPackageName,
+                            clientProvider: clientProvider
+                        )
+                    }
+                } catch is CancellationError {
+                    // A cancelled call gets no result; reporting it as a tool error would answer a
+                    // request the client has already abandoned.
+                    throw CancellationError()
+                } catch let error as GoogleAPIError {
+                    try Task.checkCancellation()
+                    return .init(content: [.text("Google Play error: \(error.localizedDescription)")], isError: true)
+                } catch {
+                    try Task.checkCancellation()
+                    return .init(content: [.text("Error: \(error.localizedDescription)")], isError: true)
                 }
-            } catch is CancellationError {
-                // A cancelled call gets no result; reporting it as a tool error would answer a
-                // request the client has already abandoned.
-                throw CancellationError()
-            } catch let error as GoogleAPIError {
-                try Task.checkCancellation()
-                return .init(content: [.text("Google Play error: \(error.localizedDescription)")], isError: true)
-            } catch {
-                try Task.checkCancellation()
-                return .init(content: [.text("Error: \(error.localizedDescription)")], isError: true)
             }
         }
 

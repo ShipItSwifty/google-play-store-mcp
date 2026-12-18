@@ -230,3 +230,12 @@ Clients without form elicitation cannot write in this mode. Existing confirmatio
 arguments still apply. Review the full arguments in the host, since the prompt
 omits sensitive identifiers. Use a trusted host because the host supplies the
 answer. Modern approval tokens expire after five minutes and work once.
+
+## Background work
+
+Clients with MCP Tasks can run release and vitals overviews, release uploads,
+image uploads, deobfuscation and internal sharing uploads, and APK downloads
+in the background. Other clients receive the usual inline result. Poll with
+`tasks/get` or request cancellation with `tasks/cancel`. Records are in memory
+with a default ten-minute lifetime. After a disconnect or restart, check Play
+before repeating a write. Cancellation cannot undo a committed edit.
