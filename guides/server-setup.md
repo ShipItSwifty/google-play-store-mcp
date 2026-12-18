@@ -187,11 +187,12 @@ registers the MCP server and adds three skills that tell the agent how to combin
 Install `google-play-store-mcp` on your `PATH` before enabling the plugin (on macOS,
 `brew install shipitswifty/tap/google-play-store-mcp`). The plugin's bundled launcher starts
 that executable. Claude Code prompts for a service account key file, an optional default
-package, and whether to enable writes (**Enable writes** turns on every write tool, from releases
+package, whether to enable writes (**Enable writes** turns on every write tool, from releases
 and rollouts to refunds and account users; the service account's Play Console permissions still
-limit what Google accepts). The plugin supplies those values explicitly and clears
+limit what Google accepts), and whether to **Require approval for each write** (see
+[Interactive write approval](#interactive-write-approval)). The plugin supplies those values explicitly and clears
 the other credential variables, so an inherited shell key cannot override the selected file.
-Writes default to disabled even if your shell enables them.
+Writes default to disabled and approval to off, even if your shell sets them.
 
 Use one registration for the server; installing the plugin alongside a manual registration can
 expose duplicate tools. The plugin's MCP tools currently target Claude Code. Chat ignores local

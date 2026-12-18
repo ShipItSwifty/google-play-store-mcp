@@ -54,6 +54,8 @@ are off by default. The **Enable writes** setting turns on every tool that chang
 releases and rollouts, store listings, the product catalog and prices, purchases and refunds, and
 account users and app signing. Google still refuses any change the service account's Play Console
 permissions do not cover, and these actions affect your real app, so enable it only when you need it.
+Turn on **Require approval for each write** as well to get a form prompt before every write; a
+client that cannot show one is refused the write.
 The plugin supplies its configured credentials and write setting to the server rather than
 using credentials inherited from your shell. Standalone server registration still supports
 the environment variables documented in the setup guide.
