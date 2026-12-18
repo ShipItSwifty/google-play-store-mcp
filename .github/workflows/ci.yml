@@ -19,7 +19,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     container:
-      image: swift:6.3-noble
+      image: swift:6.4.4-noble
     steps:
       - uses: actions/checkout@v7
         with:
@@ -131,7 +131,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     container:
-      image: swift:6.3-noble
+      image: swift:6.4.4-noble
     steps:
       - uses: actions/checkout@v7
         with:

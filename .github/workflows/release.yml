@@ -127,7 +127,7 @@ jobs:
     needs: verify-plugin-version
     runs-on: ubuntu-24.04
     container:
-      image: swift:6.3-noble
+      image: swift:6.4.4-noble
     steps:
       - uses: actions/checkout@v7
         with:
