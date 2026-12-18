@@ -91,6 +91,39 @@ jobs:
           python3 scripts/smoke-mcp.py "$BIN"
           python3 scripts/smoke-http.py "$BIN"
 
+  release-build-macos:
+    name: Release build (macOS universal)
+    needs: lint
+    runs-on: macos-26
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Swift version
+        run: swift --version
+
+      - name: Resolve dependencies
+        run: swift package resolve
+
+      # Mirrors the release workflow, so a release-only failure shows up on a pull request
+      # instead of after a tag: optimised builds, one per architecture, then lipo.
+      - name: Build both architectures
+        run: |
+          mkdir -p slices
+          for arch in arm64 x86_64; do
+            swift build -c release --product google-play-store-mcp --arch "$arch" --disable-sandbox
+            cp "$(swift build -c release --product google-play-store-mcp --arch "$arch" --show-bin-path)/google-play-store-mcp" "slices/$arch"
+          done
+          lipo -create -output google-play-store-mcp slices/arm64 slices/x86_64
+          lipo -archs google-play-store-mcp | tr ' ' '\n' | sort | tr '\n' ' ' | grep -qx 'arm64 x86_64 '
+
+      - name: Smoke test universal binary
+        run: |
+          python3 scripts/smoke-mcp.py "$PWD/google-play-store-mcp"
+          python3 scripts/smoke-http.py "$PWD/google-play-store-mcp"
+
   linux:
     name: Build & Test (Linux)
     needs: lint
@@ -126,3 +159,11 @@ jobs:
 
       - name: Test
         run: swift test --enable-code-coverage --no-parallel
+
+      - name: Build static release binary
+        run: swift build -c release --product google-play-store-mcp --static-swift-stdlib
+
+      - name: Smoke test static binary
+        run: |
+          python3 scripts/smoke-mcp.py "$PWD/.build/release/google-play-store-mcp"
+          python3 scripts/smoke-http.py "$PWD/.build/release/google-play-store-mcp"
