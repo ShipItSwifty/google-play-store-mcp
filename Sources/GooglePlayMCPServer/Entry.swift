@@ -51,6 +51,11 @@ struct GooglePlayMCP {
             clientProvider: { try clients.client() }
         )
 
+        if CommandLine.arguments.contains("--http") {
+            try await LocalHTTP.serve(server: server, environment: ProcessInfo.processInfo.environment)
+            return
+        }
+
         let transport = StdioTransport(logger: log)
         try await server.start(transport: transport)
         log.info("google-play-store-mcp ready on stdio (writes \(writesEnabled ? "enabled" : "disabled"))")
@@ -265,6 +270,7 @@ struct GooglePlayMCP {
 
         USAGE:
           google-play-store-mcp             Start the MCP server on stdio (default).
+          google-play-store-mcp --http      Serve local HTTP with GOOGLE_PLAY_HTTP_TOKEN on port GOOGLE_PLAY_HTTP_PORT (8765).
           google-play-store-mcp --version   Print the version and exit.
           google-play-store-mcp --help      Print this help and exit.
 

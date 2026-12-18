@@ -246,3 +246,18 @@ MCP Apps hosts can display expandable tracks and rollout bars for
 `play_release_overview` and daily rates for `play_vitals_overview`.
 The bundled view renders the existing tool result locally. It makes no
 additional Play requests. Other hosts retain text and structured results.
+
+## Local Streamable HTTP
+
+Run `google-play-store-mcp --http` for a single trusted native client using
+MCP 2026-07-28. Set `GOOGLE_PLAY_HTTP_TOKEN` to a random secret of at least
+32 printable ASCII characters without spaces. Send that secret as a bearer
+token on every POST to `http://127.0.0.1:8765/mcp`. Override the port with
+`GOOGLE_PLAY_HTTP_PORT`. Requests must include the MCP version and method
+headers and the method-specific name header when required.
+
+The server binds only to IPv4 loopback, rejects browser Origin headers and
+limits bodies to 4 MiB. All requests share one Play identity, task store and
+write policy. Anyone with the token can use every enabled tool, including
+local file operations when writes are enabled. Keep the endpoint local.
+Use the default stdio mode for handshake clients.

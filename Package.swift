@@ -19,6 +19,7 @@ let package = Package(
         // 4.5.2 includes the RSA key-size fixes used by service-account signing.
         .package(url: "https://github.com/apple/swift-crypto", "4.5.2"..<"6.0.0"),
         .package(url: "https://github.com/apple/swift-log", from: "1.12.0"),
+        .package(url: "https://github.com/apple/swift-nio.git", from: "2.65.0"),
         .package(url: "https://github.com/modelcontextprotocol/swift-sdk.git", from: "1.0.0"),
         // Documentation only; contributes no code to any product.
         .package(url: "https://github.com/apple/swift-docc-plugin", from: "1.5.0"),
@@ -46,6 +47,9 @@ let package = Package(
             dependencies: [
                 "GoogleAuthKit",
                 "GooglePlayKit",
+                .product(name: "NIOCore", package: "swift-nio"),
+                .product(name: "NIOHTTP1", package: "swift-nio"),
+                .product(name: "NIOPosix", package: "swift-nio"),
                 .product(name: "MCP", package: "swift-sdk"),
                 .product(name: "Logging", package: "swift-log"),
             ]
