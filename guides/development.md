@@ -9,6 +9,8 @@ swift test --enable-code-coverage --no-parallel
 scripts/coverage-gate.sh
 scripts/check-library-consumer.sh
 python3 scripts/check-plugin.py
+python3 scripts/check-coverage.py
+python3 scripts/embed-skills.py --check
 xcrun swift-format lint --recursive --strict --configuration .swift-format Sources Tests
 ```
 
@@ -33,6 +35,17 @@ Drive the built binary over stdio through both protocol eras, `2026-07-28` and t
 ```bash
 swift build --product google-play-store-mcp
 python3 scripts/smoke-mcp.py "$(swift build --show-bin-path)/google-play-store-mcp"
+python3 scripts/smoke-http.py "$(swift build --show-bin-path)/google-play-store-mcp"
+```
+
+`smoke-http.py` starts the binary with `--http` on a free port and drives the authenticated
+loopback transport. Before a tag, also build the release configuration CI builds and run both
+scripts against that binary:
+
+```bash
+swift build -c release --product google-play-store-mcp
+BIN="$(swift build -c release --product google-play-store-mcp --show-bin-path)/google-play-store-mcp"
+python3 scripts/smoke-mcp.py "$BIN" && python3 scripts/smoke-http.py "$BIN"
 ```
 
 For interactive poking, the MCP Inspector works too:
