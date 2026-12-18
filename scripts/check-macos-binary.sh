@@ -14,9 +14,12 @@ set -euo pipefail
 
 binary="${1:?usage: $0 <path-to-binary>}"
 
-# A universal binary prints one unindented "<path> (architecture ...):" header per slice; only
-# the tab-indented lines are dependencies.
-foreign="$(otool -L "${binary}" | awk '/^[[:space:]]/ {print $1}' | grep -vE '^(/usr/lib/|/System/)' | sort -u || true)"
+libraries="$(otool -L "${binary}" | awk '!/:$/ { print $1 }' | sort -u)"
+if [[ -z "${libraries}" ]]; then
+    echo "::error::otool listed no libraries for ${binary}" >&2
+    exit 1
+fi
+foreign="$(grep -vE '^(/usr/lib/|/System/)' <<<"${libraries}" || true)"
 if [[ -n "${foreign}" ]]; then
     echo "::error::${binary} links libraries that a user's Mac may not have:" >&2
     echo "${foreign}" >&2
