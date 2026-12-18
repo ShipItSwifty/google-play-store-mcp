@@ -23,6 +23,27 @@ enum PlayTools {
         return raw == "1" || raw == "true" || raw == "yes"
     }
 
+    /// Whether every enabled write needs the user's approval, set by `GOOGLE_PLAY_REQUIRE_APPROVAL`.
+    ///
+    /// Accepts the spellings `GOOGLE_PLAY_ENABLE_WRITES` does: `1`, `true`, or `yes` turn it on,
+    /// in any case, and `0`, `false`, `no`, an empty value, or no variable leave it off. Any other
+    /// value throws. This switch narrows what a write may do, so reading an unrecognised value as
+    /// off would run writes with no approval for someone who believed they were guarded.
+    static func approvalRequired(
+        _ environment: [String: String] = ProcessInfo.processInfo.environment
+    ) throws -> Bool {
+        guard let raw = environment["GOOGLE_PLAY_REQUIRE_APPROVAL"]?.trimmingCharacters(in: .whitespaces).lowercased(),
+            !raw.isEmpty
+        else { return false }
+        switch raw {
+        case "1", "true", "yes": return true
+        case "0", "false", "no": return false
+        default:
+            throw GoogleAPIError.invalidConfiguration(
+                reason: "GOOGLE_PLAY_REQUIRE_APPROVAL must be 1, true, or yes to require approval, or 0, false, or no.")
+        }
+    }
+
     /// The package tools fall back to when a call omits `packageName`, from
     /// `GOOGLE_PLAY_PACKAGE_NAME`.
     ///

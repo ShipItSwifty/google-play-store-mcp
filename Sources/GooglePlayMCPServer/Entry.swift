@@ -42,6 +42,7 @@ struct GooglePlayMCP {
         let environment = ProcessInfo.processInfo.environment
         let question = try LocalAssistant.question(arguments: CommandLine.arguments)
         let writesEnabled = question == nil && PlayTools.writesEnabled()
+        let requireApproval = try PlayTools.approvalRequired()
         let http = CommandLine.arguments.contains("--http") ? try LocalHTTP(environment: environment) : nil
 
         // One client for the life of the process, so its OAuth2 token is reused across calls.
@@ -49,7 +50,7 @@ struct GooglePlayMCP {
 
         let server = try await makeServer(
             writesEnabled: writesEnabled,
-            requireApproval: environment["GOOGLE_PLAY_REQUIRE_APPROVAL"] == "1",
+            requireApproval: requireApproval,
             defaultPackageName: PlayTools.defaultPackageName(),
             clientProvider: { try clients.client() }
         )
@@ -60,14 +61,18 @@ struct GooglePlayMCP {
         }
 
         if let http {
-            log.info("starting local HTTP (writes \(writesEnabled ? "enabled" : "disabled"))")
+            log.info(
+                "starting local HTTP (writes \(writesEnabled ? "enabled" : "disabled"), approval \(requireApproval ? "required" : "not required"))"
+            )
             try await LocalHTTP.serve(server: server, configuration: http, logger: log)
             return
         }
 
         let transport = StdioTransport(logger: log)
         try await server.start(transport: transport)
-        log.info("google-play-store-mcp ready on stdio (writes \(writesEnabled ? "enabled" : "disabled"))")
+        log.info(
+            "google-play-store-mcp ready on stdio (writes \(writesEnabled ? "enabled" : "disabled"), approval \(requireApproval ? "required" : "not required"))"
+        )
 
         // Blocks while the transport runs the stdio read loop, and returns once the client closes
         // it — so the process exits with its host instead of lingering.
