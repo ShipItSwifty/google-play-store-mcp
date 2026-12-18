@@ -133,7 +133,7 @@ private func eventually(timeout: Duration = .seconds(15), _ condition: @Sendable
 private func withLoopbackServer(
     port requestedPort: Int? = nil,
     requestTimeout: TimeAmount? = nil,
-    maximumConnections: Int? = nil,
+    limiter: ConnectionLimiter? = nil,
     clientProvider: PlayTools.ClientProvider? = nil,
     _ operation: @Sendable (Int) async throws -> Void
 ) async throws {
@@ -147,8 +147,7 @@ private func withLoopbackServer(
         writesEnabled: false, clientProvider: clientProvider ?? stubClientProvider { _ in (200, "{}") })
     var settings = try configuration(port: port)
     if let requestTimeout { settings.requestTimeout = requestTimeout }
-    if let maximumConnections { settings.maximumConnections = maximumConnections }
-    let listener = try await LocalHTTP.listen(server: server, configuration: settings)
+    let listener = try await LocalHTTP.listen(server: server, configuration: settings, limiter: limiter)
     do {
         try await operation(port)
     } catch {
@@ -307,16 +306,18 @@ struct LocalHTTPTests {
 
     @Test("Connections past the limit are closed on arrival, and a freed slot is reused", .timeLimit(.minutes(1)))
     func connectionLimit() async throws {
-        try await withLoopbackServer(maximumConnections: 2) { port in
+        let limiter = ConnectionLimiter(maximum: 2)
+        try await withLoopbackServer(limiter: limiter) { port in
             let first = try await connect(to: port)
             let second = try await connect(to: port)
+            #expect(try await eventually { limiter.open == 2 })
             let third = try await connect(to: port)
             try await third.closeFuture.get()
             #expect(first.isActive)
             #expect(second.isActive)
+            #expect(limiter.open == 2)
             try await first.close()
-            try await first.closeFuture.get()
-            try await Task.sleep(for: .milliseconds(100))
+            #expect(try await eventually { limiter.open == 1 })
             let served = try await post(port: port)
             #expect(served.status == 200)
             try await second.close()
