@@ -79,7 +79,10 @@ struct LocalHTTP: Sendable {
                         return channel.eventLoop.makeFailedFuture(ConnectionLimitReached())
                     }
                     channel.closeFuture.whenComplete { _ in limiter.release() }
-                    return channel.pipeline.configureHTTPServerPipeline().flatMap {
+                    // Pipelining assistance stops reading the socket while a response is pending, so a
+                    // client that hangs up mid-call would go unnoticed and its tool call would run on.
+                    // Every connection serves one request and closes, so nothing needs the assistance.
+                    return channel.pipeline.configureHTTPServerPipeline(withPipeliningAssistance: false).flatMap {
                         channel.pipeline.addHandler(HTTPConnection(configuration: configuration, transport: transport))
                     }
                 }.bind(host: "127.0.0.1", port: configuration.port).get()

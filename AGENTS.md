@@ -180,7 +180,10 @@ Extracted from [ShipItSwifty](https://github.com/ShipItSwifty/shipitswifty), whi
     `BoundedBody`), closes a connection that has not delivered a full request within
     `requestTimeout` (30 s; the deadline ends when the request is in, so a long tool call is not
     cut short), closes connections past `maximumConnections` (64), and binds with `SO_REUSEADDR`
-    so a restart does not wait out `TIME_WAIT`. Never bind another address, relax a check to make
+    so a restart does not wait out `TIME_WAIT`. The HTTP pipeline is configured with `withPipeliningAssistance: false`: the assistance stops
+    reading the socket while a response is pending, so a client that hung up mid-call would go
+    unnoticed and its tool call would run on; `LocalHTTPTests` closes the socket during a call
+    and expects the in-flight Google request to be cancelled. Never bind another address, relax a check to make
     a client work, or log the token. `LocalHTTPTests` covers every refusal status except the 413
     over a socket (a client still sending when the server closes can lose the response, so the
     limit is tested through `BoundedBody`), the timeout, the cap, rebinding, and a real loopback

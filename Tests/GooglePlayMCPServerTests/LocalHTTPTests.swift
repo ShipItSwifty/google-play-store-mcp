@@ -1,8 +1,10 @@
 import Foundation
+import GooglePlayKit
 import MCP
 @preconcurrency import NIOCore
 @preconcurrency import NIOHTTP1
 @preconcurrency import NIOPosix
+import Synchronization
 import Testing
 
 @testable import GooglePlayMCPServer
@@ -72,10 +74,67 @@ private func post(
     return (try #require(response as? HTTPURLResponse).statusCode, data)
 }
 
+/// A `URLProtocol` that accepts every request and never answers it, so a tool call stays in
+/// flight until something cancels it. `stopLoading` is how URLSession reports that cancellation.
+private final class HangingURLProtocol: URLProtocol, @unchecked Sendable {
+    static let started = Atomic<Int>(0)
+    static let stopped = Atomic<Int>(0)
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        Self.started.add(1, ordering: .sequentiallyConsistent)
+    }
+
+    override func stopLoading() {
+        Self.stopped.add(1, ordering: .sequentiallyConsistent)
+    }
+}
+
+private func hangingClientProvider() -> PlayTools.ClientProvider {
+    let configuration = URLSessionConfiguration.ephemeral
+    configuration.protocolClasses = [HangingURLProtocol.self]
+    let session = URLSession(configuration: configuration)
+    return {
+        GooglePlayClient(
+            tokenProvider: { "test-token" }, session: session,
+            retryPolicy: GooglePlayRetryPolicy(maxAttempts: 3, baseDelay: .zero, maxDelay: .zero))
+    }
+}
+
+private func sendToolCall(on channel: Channel, port: Int) async throws {
+    let body =
+        #"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"play_list_tracks","arguments":{"packageName":"com.example.app"},"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}}}"#
+    let headers = [
+        "POST /mcp HTTP/1.1",
+        "Host: 127.0.0.1:\(port)",
+        "Authorization: Bearer \(token)",
+        "MCP-Protocol-Version: 2026-07-28",
+        "Mcp-Method: tools/call",
+        "Mcp-Name: play_list_tracks",
+        "Content-Type: application/json",
+        "Accept: application/json, text/event-stream",
+        "Content-Length: \(body.utf8.count)",
+    ]
+    let request = headers.joined(separator: "\r\n") + "\r\n\r\n" + body
+    try await channel.writeAndFlush(ByteBuffer(string: request))
+}
+
+private func eventually(timeout: Duration = .seconds(15), _ condition: @Sendable () -> Bool) async throws -> Bool {
+    let deadline = ContinuousClock.now + timeout
+    while ContinuousClock.now < deadline {
+        if condition() { return true }
+        try await Task.sleep(for: .milliseconds(20))
+    }
+    return condition()
+}
+
 private func withLoopbackServer(
     port requestedPort: Int? = nil,
     requestTimeout: TimeAmount? = nil,
     maximumConnections: Int? = nil,
+    clientProvider: PlayTools.ClientProvider? = nil,
     _ operation: @Sendable (Int) async throws -> Void
 ) async throws {
     let port: Int
@@ -85,7 +144,7 @@ private func withLoopbackServer(
         port = try await freePort()
     }
     let server = try await GooglePlayMCP.makeServer(
-        writesEnabled: false, clientProvider: stubClientProvider { _ in (200, "{}") })
+        writesEnabled: false, clientProvider: clientProvider ?? stubClientProvider { _ in (200, "{}") })
     var settings = try configuration(port: port)
     if let requestTimeout { settings.requestTimeout = requestTimeout }
     if let maximumConnections { settings.maximumConnections = maximumConnections }
@@ -274,6 +333,27 @@ struct LocalHTTPTests {
         try await withLoopbackServer(port: port) { port in
             let served = try await post(port: port)
             #expect(served.status == 200)
+        }
+    }
+
+    @Test("A client that disconnects mid-call cancels the tool call", .timeLimit(.minutes(1)))
+    func disconnectCancelsInFlightCall() async throws {
+        let startedBefore = HangingURLProtocol.started.load(ordering: .sequentiallyConsistent)
+        let stoppedBefore = HangingURLProtocol.stopped.load(ordering: .sequentiallyConsistent)
+        try await withLoopbackServer(clientProvider: hangingClientProvider()) { port in
+            let channel = try await connect(to: port)
+            try await sendToolCall(on: channel, port: port)
+            let reachedGoogle = try await eventually {
+                HangingURLProtocol.started.load(ordering: .sequentiallyConsistent) > startedBefore
+            }
+            #expect(reachedGoogle, "the tool call never reached the Google request")
+            let stillRunning = HangingURLProtocol.stopped.load(ordering: .sequentiallyConsistent) == stoppedBefore
+            #expect(stillRunning, "the call ended before the client disconnected")
+            try await channel.close()
+            let cancelled = try await eventually {
+                HangingURLProtocol.stopped.load(ordering: .sequentiallyConsistent) > stoppedBefore
+            }
+            #expect(cancelled, "the in-flight Google request was not cancelled after the client disconnected")
         }
     }
 }
