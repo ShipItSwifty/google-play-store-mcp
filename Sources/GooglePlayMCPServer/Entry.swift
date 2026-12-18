@@ -44,7 +44,7 @@ struct GooglePlayMCP {
         // One client for the life of the process, so its OAuth2 token is reused across calls.
         let clients = CachedClientProvider(Self.makeClient)
 
-        let server = await makeServer(
+        let server = try await makeServer(
             writesEnabled: writesEnabled,
             defaultPackageName: PlayTools.defaultPackageName(),
             clientProvider: { try clients.client() }
@@ -68,13 +68,18 @@ struct GooglePlayMCP {
         writesEnabled: Bool,
         defaultPackageName: String? = nil,
         clientProvider: @escaping PlayTools.ClientProvider
-    ) async -> Server {
+    ) async throws -> Server {
         let server = Server(
             info: .init(name: "google-play-store-mcp", version: GooglePlayMCPVersion.current, title: "Google Play"),
             instructions: Self.instructions(writesEnabled: writesEnabled, defaultPackageName: defaultPackageName),
             capabilities: .init(tools: .init(listChanged: false)),
             configuration: .strict
         )
+
+        let skills = try embeddedSkills.keys.sorted().map { name in
+            try SkillPackage(path: name, files: ["SKILL.md": Data(embeddedSkills[name, default: ""].utf8)])
+        }
+        await server.serveSkills(skills)
 
         await server.setHandler(for: ListTools.self) { _, _ in
             .init(tools: PlayTools.specs(writesEnabled: writesEnabled).map(\.tool))

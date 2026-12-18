@@ -54,7 +54,7 @@ private func withWireServer(
     _ operation: @Sendable (WireHarness, Server) async throws -> Void
 ) async throws {
     let pair = InMemoryTransport.makePair()
-    let server = await GooglePlayMCP.makeServer(
+    let server = try await GooglePlayMCP.makeServer(
         writesEnabled: writesEnabled,
         clientProvider: stubClientProvider { _ in (200, #"{"reviews":[]}"#) }
     )
@@ -72,6 +72,20 @@ private func withWireServer(
 
 @Suite("Modern and legacy MCP wire protocol", .serialized)
 struct ModernProtocolTests {
+    @Test("Bundled skills are discoverable and readable without credentials")
+    func bundledSkills() async throws {
+        try await withWireServer { wire, _ in
+            let list = try await wire.call("skills/list")
+            let entries = try #require(list["result"]?.objectValue?["skills"]?.arrayValue)
+            #expect(entries.count == 3)
+            for name in ["play-release-check", "play-review-triage", "play-rollout"] {
+                let file = try await wire.call("resources/read", params: ["uri": .string("skill://\(name)/SKILL.md")])
+                let text = file["result"]?.objectValue?["contents"]?.arrayValue?.first?.objectValue?["text"]?.stringValue
+                #expect(text == embeddedSkills[name])
+            }
+        }
+    }
+
     @Test("Cancelled handlers that return a result do not emit a late stdio response")
     func cancellationWithSwallowedError() async throws {
         try await withWireServer { wire, server in
@@ -121,7 +135,7 @@ struct ModernProtocolTests {
             #expect(result["ttlMs"] == .int(0))
             #expect(result["cacheScope"] == .string("private"))
             #expect(result["capabilities"]?.objectValue?["tools"] != nil)
-            #expect(result["capabilities"]?.objectValue?["resources"] == nil)
+            #expect(result["capabilities"]?.objectValue?["resources"] != nil)
             #expect(result["capabilities"]?.objectValue?["prompts"] == nil)
 
             let initialized = try await wire.call(
