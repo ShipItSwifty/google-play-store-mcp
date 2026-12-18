@@ -261,3 +261,18 @@ limits bodies to 4 MiB. All requests share one Play identity, task store and
 write policy. Anyone with the token can use every enabled tool, including
 local file operations when writes are enabled. Keep the endpoint local.
 Use the default stdio mode for handshake clients.
+
+## Ask the on-device model
+
+On macOS 26 or later with Apple Intelligence enabled and the system model
+available, run the following with your usual Play credentials and default package.
+
+```bash
+google-play-store-mcp --ask "Which tracks currently have releases?"
+```
+
+This starts a one-question Foundation Models session with access to
+`play_list_tracks`, `play_list_bundles` and `play_list_apks`. The model runs
+locally. Tool calls still contact Google Play and use the service account.
+Writes remain disabled even when the environment enables them for server mode.
+Use stdio or HTTP for other tools and platforms.

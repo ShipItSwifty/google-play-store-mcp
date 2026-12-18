@@ -39,7 +39,8 @@ struct GooglePlayMCP {
         var log = Logger(label: "google-play-store-mcp")
         log.logLevel = .info
 
-        let writesEnabled = PlayTools.writesEnabled()
+        let question = try LocalAssistant.question(arguments: CommandLine.arguments)
+        let writesEnabled = question == nil && PlayTools.writesEnabled()
 
         // One client for the life of the process, so its OAuth2 token is reused across calls.
         let clients = CachedClientProvider(Self.makeClient)
@@ -50,6 +51,11 @@ struct GooglePlayMCP {
             defaultPackageName: PlayTools.defaultPackageName(),
             clientProvider: { try clients.client() }
         )
+
+        if let question {
+            print(try await LocalAssistant.answer(question, server: server))
+            return
+        }
 
         if CommandLine.arguments.contains("--http") {
             try await LocalHTTP.serve(server: server, environment: ProcessInfo.processInfo.environment)
@@ -270,6 +276,7 @@ struct GooglePlayMCP {
 
         USAGE:
           google-play-store-mcp             Start the MCP server on stdio (default).
+          google-play-store-mcp --ask "…"   Ask the on-device model about tracks, bundles or APKs (macOS 26+).
           google-play-store-mcp --http      Serve local HTTP with GOOGLE_PLAY_HTTP_TOKEN on port GOOGLE_PLAY_HTTP_PORT (8765).
           google-play-store-mcp --version   Print the version and exit.
           google-play-store-mcp --help      Print this help and exit.
