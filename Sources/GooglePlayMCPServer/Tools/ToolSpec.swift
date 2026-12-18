@@ -455,7 +455,8 @@ struct ToolSpec: Sendable {
                 idempotentHint: isReadOnly,
                 // Every tool talks to Google's servers, whose state this server does not own.
                 openWorldHint: true
-            )
+            ),
+            outputSchema: ToolOutputSchema.output(for: name)
         )
     }
 }
