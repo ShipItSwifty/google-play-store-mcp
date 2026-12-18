@@ -1,7 +1,7 @@
 import Foundation
 import GoogleAuthKit
 import GooglePlayKit
-import GooglePlayMCPSDK
+import MCP
 
 /// Android vitals tools, over the Play Developer Reporting API.
 extension PlayTools {

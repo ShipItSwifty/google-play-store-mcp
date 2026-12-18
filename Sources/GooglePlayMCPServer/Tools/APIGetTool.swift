@@ -1,7 +1,7 @@
 import Foundation
 import GoogleAuthKit
 import GooglePlayKit
-import GooglePlayMCPSDK
+import MCP
 
 /// `play_api_get`: one raw `GET` against either Google API, for reads no typed tool covers.
 extension PlayTools {
@@ -62,7 +62,7 @@ extension PlayTools {
             } else {
                 data = try await play.getRaw(request.relativePath(editId: nil), api: api)
             }
-            return .init(content: [.plainText(try cappedBody(data))], isError: false)
+            return .init(content: [.text(try cappedBody(data))], isError: false)
         }
     ]
 

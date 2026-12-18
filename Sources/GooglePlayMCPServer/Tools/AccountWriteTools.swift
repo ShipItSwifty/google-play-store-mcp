@@ -1,7 +1,7 @@
 import Foundation
 import GoogleAuthKit
 import GooglePlayKit
-import GooglePlayMCPSDK
+import MCP
 
 /// Write tools over developer account users, their per-app grants, and app signing keys.
 ///

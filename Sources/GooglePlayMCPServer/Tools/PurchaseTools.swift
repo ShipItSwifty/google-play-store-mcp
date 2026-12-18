@@ -1,7 +1,7 @@
 import Foundation
 import GoogleAuthKit
 import GooglePlayKit
-import GooglePlayMCPSDK
+import MCP
 
 /// Read tools over orders, purchases, voided purchases, and external transactions. None is
 /// edit-scoped. Their results hold customer purchase data, so each returns only what was asked

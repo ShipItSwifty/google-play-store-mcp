@@ -1,5 +1,5 @@
 import Foundation
-import GooglePlayMCPSDK
+import MCP
 import Testing
 
 @Suite("Experimental capability compatibility")

@@ -171,11 +171,7 @@ Extracted from [ShipItSwifty](https://github.com/ShipItSwifty/shipitswifty), whi
 
 ## MCP SDK and protocol
 
-- **The MCP SDK is vendored** at `Vendor/swift-sdk` (upstream 0.12.1 plus local patches) and built
-  as the internal `GooglePlayMCPSDK` target; import that, not `MCP`. The patches add server
-  support for the `2026-07-28` revision and decode the object-valued experimental capabilities
-  that Codex sends. `Vendor/swift-sdk/README.md` lists every local change. Return to upstream
-  once a release carries both.
+- **Use the upstream Swift MCP SDK** from SwiftPM. Import `MCP` in the server and its tests.
 - **The server answers both protocol eras.** `GooglePlayMCP.makeServer` is the one registration
   the executable and the wire tests share. `ModernProtocolTests` drives it over an in-memory
   transport: discovery, direct calls without a handshake, version and metadata errors, the

@@ -19,28 +19,11 @@ let package = Package(
         // 4.5.2 includes the RSA key-size fixes used by service-account signing.
         .package(url: "https://github.com/apple/swift-crypto", "4.5.2"..<"6.0.0"),
         .package(url: "https://github.com/apple/swift-log", from: "1.12.0"),
-        // Dependencies of the vendored MCP target below.
-        .package(url: "https://github.com/apple/swift-system.git", from: "1.8.1"),
-        .package(url: "https://github.com/mattt/eventsource.git", from: "1.5.1"),
+        .package(url: "https://github.com/modelcontextprotocol/swift-sdk.git", from: "1.0.0"),
         // Documentation only; contributes no code to any product.
         .package(url: "https://github.com/apple/swift-docc-plugin", from: "1.5.0"),
     ],
     targets: [
-        // Keep the patched SDK in this package so versioned downstream dependencies
-        // resolve without an unsupported local package dependency.
-        .target(
-            name: "GooglePlayMCPSDK",
-            dependencies: [
-                .product(name: "SystemPackage", package: "swift-system"),
-                .product(name: "Logging", package: "swift-log"),
-                .product(
-                    name: "EventSource",
-                    package: "eventsource",
-                    condition: .when(platforms: [.macOS, .iOS, .tvOS, .visionOS, .watchOS, .macCatalyst])
-                ),
-            ],
-            path: "Vendor/swift-sdk/Sources/MCP"
-        ),
         .target(
             name: "GoogleAuthKit",
             dependencies: [
@@ -63,7 +46,7 @@ let package = Package(
             dependencies: [
                 "GoogleAuthKit",
                 "GooglePlayKit",
-                "GooglePlayMCPSDK",
+                .product(name: "MCP", package: "swift-sdk"),
                 .product(name: "Logging", package: "swift-log"),
             ]
         ),
@@ -86,7 +69,7 @@ let package = Package(
             name: "GooglePlayMCPServerTests",
             dependencies: [
                 "GooglePlayMCPServer",
-                "GooglePlayMCPSDK",
+                .product(name: "MCP", package: "swift-sdk"),
             ]
         ),
     ],
