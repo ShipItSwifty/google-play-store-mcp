@@ -64,6 +64,28 @@ struct PlayToolCatalogTests {
         #expect(PlayTools.writesEnabled([:]) == false)
     }
 
+    @Test(
+        "GOOGLE_PLAY_REQUIRE_APPROVAL accepts the spellings the write gate does",
+        arguments: [
+            ("1", true), ("true", true), ("TRUE", true), ("yes", true), (" Yes ", true),
+            ("0", false), ("false", false), ("No", false), ("", false), ("  ", false),
+        ])
+    func approvalGateParsing(value: String, expected: Bool) throws {
+        #expect(try PlayTools.approvalRequired(["GOOGLE_PLAY_REQUIRE_APPROVAL": value]) == expected)
+    }
+
+    @Test("an unset approval gate is off")
+    func approvalGateDefaultsOff() throws {
+        #expect(try PlayTools.approvalRequired([:]) == false)
+    }
+
+    @Test("an unrecognised approval value fails startup instead of reading as off", arguments: ["on", "2", "enabled", "tru"])
+    func approvalGateRejectsUnknown(value: String) {
+        #expect(throws: GoogleAPIError.self) {
+            try PlayTools.approvalRequired(["GOOGLE_PLAY_REQUIRE_APPROVAL": value])
+        }
+    }
+
     @Test("tool names are unique")
     func toolNamesAreUnique() {
         let names = PlayTools.allSpecs.map(\.name)

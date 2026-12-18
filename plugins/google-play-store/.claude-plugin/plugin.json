@@ -1,7 +1,7 @@
 {
   "name": "shipitswifty-google-play-store",
   "displayName": "Google Play Store by ShipItSwifty",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Inspect Play releases, rollouts, vitals, reviews, store listings, products, and purchases, and drive a staged rollout safely.",
   "author": {
     "name": "ShipItSwifty",
@@ -44,6 +44,12 @@
       "type": "boolean",
       "title": "Enable writes",
       "description": "Allow every tool that changes Play Store state: releases and rollouts, store listings, the product catalog and prices, purchases and refunds, and account users and app signing. Google still refuses any change the service account's Play Console permissions do not cover, and these actions affect your real app.",
+      "default": false
+    },
+    "require_approval": {
+      "type": "boolean",
+      "title": "Require approval for each write",
+      "description": "Ask for a form response before each enabled write tool runs, including local APK downloads. It only applies when writes are enabled. A client that cannot show a form is refused every write in this mode instead of being let through.",
       "default": false
     }
   }

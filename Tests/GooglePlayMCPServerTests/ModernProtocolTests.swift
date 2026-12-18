@@ -132,6 +132,60 @@ struct ModernProtocolTests {
         }
     }
 
+    @Test(
+        "A declined or unticked approval runs nothing",
+        arguments: [
+            Value.object(["action": "decline"]),
+            Value.object(["action": "cancel"]),
+            Value.object(["action": "accept", "content": ["approve": false]]),
+            Value.object(["action": "accept", "content": [:]]),
+        ])
+    func approvalRefused(answer: Value) async throws {
+        try await withWireServer(writesEnabled: true, requireApproval: true) { wire, _ in
+            var meta = modernMeta
+            meta[MetaKey.clientCapabilities] = ["elicitation": ["form": [:]]]
+            var args: [String: Value] = [
+                "_meta": .object(meta), "name": "play_manage_order", "arguments": ["packageName": "com.example.app"],
+            ]
+            let challenge = try await wire.call("tools/call", params: args)
+            args["requestState"] = try #require(challenge["result"]?.objectValue?["requestState"])
+            args["inputResponses"] = ["approval": answer]
+            let response = try await wire.call("tools/call", params: args)
+            let result = try #require(response["result"]?.objectValue)
+            #expect(result["isError"] == .bool(true))
+            let text = result["content"]?.arrayValue?.first?.objectValue?["text"]?.stringValue
+            #expect(text == "Write was not approved.")
+        }
+    }
+
+    @Test("An approval cannot be carried over to a call with different arguments")
+    func approvalBoundToArguments() async throws {
+        try await withWireServer(writesEnabled: true, requireApproval: true) { wire, _ in
+            var meta = modernMeta
+            meta[MetaKey.clientCapabilities] = ["elicitation": ["form": [:]]]
+            var args: [String: Value] = [
+                "_meta": .object(meta), "name": "play_manage_order", "arguments": ["packageName": "com.example.app"],
+            ]
+            let challenge = try await wire.call("tools/call", params: args)
+            args["requestState"] = try #require(challenge["result"]?.objectValue?["requestState"])
+            args["inputResponses"] = ["approval": ["action": "accept", "content": ["approve": true]]]
+            args["arguments"] = ["packageName": "com.example.other"]
+            let response = try await wire.call("tools/call", params: args)
+            #expect(response["error"]?.objectValue?["code"] == .int(-32_602))
+        }
+    }
+
+    @Test("A read tool is never held for approval")
+    func approvalSkipsReads() async throws {
+        try await withWireServer(writesEnabled: true, requireApproval: true) { wire, _ in
+            let response = try await wire.call(
+                "tools/call", params: ["name": "play_list_reviews", "arguments": ["packageName": "com.example.app"]])
+            let result = try #require(response["result"]?.objectValue)
+            #expect(result["requestState"] == nil)
+            #expect(result["inputRequests"] == nil)
+        }
+    }
+
     @Test("Progress is ordered and echoes only the requesting token")
     func progress() async throws {
         try await withWireServer { wire, _ in

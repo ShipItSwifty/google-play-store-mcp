@@ -1,7 +1,7 @@
 # google-play-store-mcp
 
 Swift clients for Google service-account authentication, the Google Play Developer API, and the Play
-Developer Reporting API (Android vitals), plus an MCP server for Play release state and stability. The libraries run on macOS and Linux; the server is read-only by
+Developer Reporting API (Android vitals), plus an MCP server for Play release state and stability. The libraries run on macOS 26 or later and Linux; the server is read-only by
 default.
 
 | Product | Purpose |

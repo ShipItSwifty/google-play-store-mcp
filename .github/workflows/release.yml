@@ -86,18 +86,32 @@ jobs:
       - name: Test
         run: swift test --no-parallel
 
+      # Each slice is copied out right after its build: newer SwiftPM writes every architecture
+      # to one products directory, so a later build would overwrite an earlier one in place.
       - name: Build arm64
-        run: swift build -c release --product google-play-store-mcp --arch arm64 --disable-sandbox
+        run: |
+          swift build -c release --product google-play-store-mcp --arch arm64 --disable-sandbox
+          mkdir -p slices
+          cp "$(swift build -c release --product google-play-store-mcp --arch arm64 --show-bin-path)/google-play-store-mcp" slices/arm64
 
       - name: Build x86_64
-        run: swift build -c release --product google-play-store-mcp --arch x86_64 --disable-sandbox
+        run: |
+          swift build -c release --product google-play-store-mcp --arch x86_64 --disable-sandbox
+          cp "$(swift build -c release --product google-play-store-mcp --arch x86_64 --show-bin-path)/google-play-store-mcp" slices/x86_64
 
       - name: Create universal binary
         run: |
-          lipo -create -output google-play-store-mcp \
-            .build/arm64-apple-macosx/release/google-play-store-mcp \
-            .build/x86_64-apple-macosx/release/google-play-store-mcp
+          lipo -create -output google-play-store-mcp slices/arm64 slices/x86_64
           lipo -info google-play-store-mcp
+          lipo -archs google-play-store-mcp | tr ' ' '\n' | sort | tr '\n' ' ' | grep -qx 'arm64 x86_64 '
+
+      - name: Check linked libraries
+        run: scripts/check-macos-binary.sh google-play-store-mcp
+
+      - name: Smoke test universal binary
+        run: |
+          python3 scripts/smoke-mcp.py "$PWD/google-play-store-mcp"
+          python3 scripts/smoke-http.py "$PWD/google-play-store-mcp"
 
       - name: Package tarball
         run: |
@@ -116,7 +130,7 @@ jobs:
     needs: verify-plugin-version
     runs-on: ubuntu-24.04
     container:
-      image: swift:6.3-noble
+      image: swift:6.4.4-noble
     steps:
       - uses: actions/checkout@v7
         with:
@@ -147,6 +161,16 @@ jobs:
 
       - name: Build static binary
         run: swift build -c release --product google-play-store-mcp --static-swift-stdlib
+
+      - name: Install Python for the smoke tests
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends python3
+
+      - name: Smoke test static binary
+        run: |
+          python3 scripts/smoke-mcp.py "$PWD/.build/release/google-play-store-mcp"
+          python3 scripts/smoke-http.py "$PWD/.build/release/google-play-store-mcp"
 
       - name: Package tarball
         run: |

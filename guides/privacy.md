@@ -1,6 +1,6 @@
 # Privacy policy
 
-Last updated: December 3, 2026
+Last updated: December 18, 2026
 
 This policy covers the `google-play-store-mcp` server and the Google Play Store plugin for
 Claude Code. They are published by ShipItSwifty and owned by Arjang Consulting LLC.
@@ -84,6 +84,18 @@ no telemetry, analytics, or crash reporting. We cannot see your credentials, app
   self-hosted Cloud KMS key, or rotate that key. For signing it reads the PEM certificate and
   signing lineage files you name from the local disk and sends them to Google. These take effect
   immediately, and each call needs a per-call confirmation argument.
+- **Background tasks.** When your client asks for a tool to run as a task, the server keeps that
+  tool's result in memory for ten minutes so the client can fetch it. Nothing is written to disk,
+  and the records are gone when the process exits.
+- **Optional local HTTP mode.** Started with `--http`, the server also accepts requests on
+  `127.0.0.1` from any local program that holds the bearer token you set in
+  `GOOGLE_PLAY_HTTP_TOKEN`, and returns tool results to that program instead of a Claude session.
+  It listens on the loopback interface only, serves no one else, and never writes the token to
+  logs.
+- **Optional on-device model.** Started with `--ask` on macOS 26 or later, the server gives the
+  output of `play_list_tracks`, `play_list_bundles`, and `play_list_apks` for your app to Apple's
+  on-device language model, which runs on your Mac, and prints the model's answer. It cannot call
+  any other tool, and no write tool is available in that mode.
 - **Optional federated sign-in.** If you configure GitHub Actions Workload Identity Federation,
   it also contacts GitHub's OIDC endpoint and Google's STS and IAM Credentials endpoints.
 - **Storage.** It creates no database and does not persist Play data or credentials, apart from an

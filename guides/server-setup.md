@@ -100,7 +100,10 @@ Optional:
 | Variable | Meaning |
 |---|---|
 | `GOOGLE_PLAY_PACKAGE_NAME` | Package used when a tool call omits `packageName`, so a single-app setup never has to be asked for it. An explicit argument always wins. A value that is not a package name such as `com.example.app` is never used: a call that relies on it fails, naming the variable. |
-| `GOOGLE_PLAY_ENABLE_WRITES` | `1` advertises every write tool (see [Tools](tools.md)), including refunds and other purchase writes and changes to developer account users, their permissions, and app signing keys. Unset, every advertised tool is read-only. What a write can change is limited by the service account's permissions (see [Service account setup](#service-account-setup)). |
+| `GOOGLE_PLAY_ENABLE_WRITES` | `1`, `true`, or `yes` advertises every write tool (see [Tools](tools.md)), including refunds and other purchase writes and changes to developer account users, their permissions, and app signing keys. Unset, every advertised tool is read-only. What a write can change is limited by the service account's permissions (see [Service account setup](#service-account-setup)). |
+| `GOOGLE_PLAY_REQUIRE_APPROVAL` | `1`, `true`, or `yes` asks for a form response before each enabled write (see [Interactive write approval](#interactive-write-approval)). `0`, `false`, `no`, or unset leaves it off. Any other value stops the server at startup, so a typo can never turn the guard off. |
+| `GOOGLE_PLAY_HTTP_TOKEN` | Bearer secret for `--http`: at least 32 printable ASCII characters without spaces. Required with `--http`, ignored otherwise (see [Local Streamable HTTP](#local-streamable-http)). |
+| `GOOGLE_PLAY_HTTP_PORT` | Loopback port for `--http`. Defaults to `8765`. |
 
 The service account needs Play Developer API access to the app, granted in the Play Console under
 **Users and permissions**. Credentials are resolved on the first tool call, so a credential problem
@@ -184,11 +187,12 @@ registers the MCP server and adds three skills that tell the agent how to combin
 Install `google-play-store-mcp` on your `PATH` before enabling the plugin (on macOS,
 `brew install shipitswifty/tap/google-play-store-mcp`). The plugin's bundled launcher starts
 that executable. Claude Code prompts for a service account key file, an optional default
-package, and whether to enable writes (**Enable writes** turns on every write tool, from releases
+package, whether to enable writes (**Enable writes** turns on every write tool, from releases
 and rollouts to refunds and account users; the service account's Play Console permissions still
-limit what Google accepts). The plugin supplies those values explicitly and clears
+limit what Google accepts), and whether to **Require approval for each write** (see
+[Interactive write approval](#interactive-write-approval)). The plugin supplies those values explicitly and clears
 the other credential variables, so an inherited shell key cannot override the selected file.
-Writes default to disabled even if your shell enables them.
+Writes default to disabled and approval to off, even if your shell sets them.
 
 Use one registration for the server; installing the plugin alongside a manual registration can
 expose duplicate tools. The plugin's MCP tools currently target Claude Code. Chat ignores local
@@ -256,8 +260,10 @@ token on every POST to `http://127.0.0.1:8765/mcp`. Override the port with
 `GOOGLE_PLAY_HTTP_PORT`. Requests must include the MCP version and method
 headers and the method-specific name header when required.
 
-The server binds only to IPv4 loopback, rejects browser Origin headers and
-limits bodies to 4 MiB. All requests share one Play identity, task store and
+The server binds only to IPv4 loopback, rejects browser Origin headers,
+limits bodies to 4 MiB, gives a client 30 seconds to send a complete request,
+and holds at most 64 connections open. It can be restarted on the same port
+straight away. All requests share one Play identity, task store and
 write policy. Anyone with the token can use every enabled tool, including
 local file operations when writes are enabled. Keep the endpoint local.
 Use the default stdio mode for handshake clients.

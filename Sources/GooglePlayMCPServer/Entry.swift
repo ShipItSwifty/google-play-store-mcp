@@ -24,7 +24,24 @@ enum GooglePlayMCPVersion {
 /// `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON_PATH`, or `GOOGLE_APPLICATION_CREDENTIALS`.
 @main
 struct GooglePlayMCP {
-    static func main() async throws {
+    static func main() async {
+        do {
+            try await run()
+        } catch {
+            FileHandle.standardError.write(Data("google-play-store-mcp: \(Self.describe(error))\n".utf8))
+            exit(1)
+        }
+    }
+
+    /// A one-line reason for a startup failure, for standard error.
+    ///
+    /// Without this a throw out of `main` ends in a runtime trap with a backtrace, which reads as
+    /// a crash when the cause is a missing token or a port that is taken.
+    static func describe(_ error: any Error) -> String {
+        (error as? any LocalizedError)?.errorDescription ?? "\(error)"
+    }
+
+    private static func run() async throws {
         switch CLIMode(arguments: CommandLine.arguments) {
         case .version:
             print(GooglePlayMCPVersion.current)
@@ -39,15 +56,18 @@ struct GooglePlayMCP {
         var log = Logger(label: "google-play-store-mcp")
         log.logLevel = .info
 
+        let environment = ProcessInfo.processInfo.environment
         let question = try LocalAssistant.question(arguments: CommandLine.arguments)
         let writesEnabled = question == nil && PlayTools.writesEnabled()
+        let requireApproval = try PlayTools.approvalRequired()
+        let http = CommandLine.arguments.contains("--http") ? try LocalHTTP(environment: environment) : nil
 
         // One client for the life of the process, so its OAuth2 token is reused across calls.
         let clients = CachedClientProvider(Self.makeClient)
 
         let server = try await makeServer(
             writesEnabled: writesEnabled,
-            requireApproval: ProcessInfo.processInfo.environment["GOOGLE_PLAY_REQUIRE_APPROVAL"] == "1",
+            requireApproval: requireApproval,
             defaultPackageName: PlayTools.defaultPackageName(),
             clientProvider: { try clients.client() }
         )
@@ -57,14 +77,19 @@ struct GooglePlayMCP {
             return
         }
 
-        if CommandLine.arguments.contains("--http") {
-            try await LocalHTTP.serve(server: server, environment: ProcessInfo.processInfo.environment)
+        if let http {
+            log.info(
+                "starting local HTTP (writes \(writesEnabled ? "enabled" : "disabled"), approval \(requireApproval ? "required" : "not required"))"
+            )
+            try await LocalHTTP.serve(server: server, configuration: http, logger: log)
             return
         }
 
         let transport = StdioTransport(logger: log)
         try await server.start(transport: transport)
-        log.info("google-play-store-mcp ready on stdio (writes \(writesEnabled ? "enabled" : "disabled"))")
+        log.info(
+            "google-play-store-mcp ready on stdio (writes \(writesEnabled ? "enabled" : "disabled"), approval \(requireApproval ? "required" : "not required"))"
+        )
 
         // Blocks while the transport runs the stdio read loop, and returns once the client closes
         // it — so the process exits with its host instead of lingering.

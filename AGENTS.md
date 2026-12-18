@@ -11,7 +11,7 @@ Three products in one package:
 - **`GooglePlayKit`** — Google Play Developer API v3 client, DTOs, and the release workflow, plus
   `GooglePlayReportingClient` (reached as `client.reporting`) for the Play Developer Reporting API
   (Android vitals). Depends on `GoogleAuthKit`.
-- **`google-play-store-mcp`** — MCP server over stdio, read-only unless `GOOGLE_PLAY_ENABLE_WRITES=1`,
+- **`google-play-store-mcp`** — MCP server over stdio (or authenticated loopback HTTP with `--http`), read-only unless `GOOGLE_PLAY_ENABLE_WRITES=1`,
   which turns on every write tool; what a write can change is limited by the permissions the
   service account holds in Play Console.
 
@@ -168,6 +168,42 @@ Extracted from [ShipItSwifty](https://github.com/ShipItSwifty/shipitswifty), whi
     `GooglePlayClient.recordingDeleteOutcomes(_:)` (via `PlayTools.deleteOutcome`) and, for
     `.notFoundOnRetry`, say so in the text (`PlayTools.deletionText`) and in `structuredContent`
     rather than "Deleted …". A new delete tool does the same.
+24. **The HTTP listener is loopback, authenticated, and stateless-era only.** `--http`
+    (`LocalHTTP.swift`) binds `127.0.0.1` on `GOOGLE_PLAY_HTTP_PORT` (default 8765) and serves
+    `POST /mcp` only. `LocalHTTP.rejection(for:)` runs before the SDK sees a request, in this
+    order: path (404), method (405), exact `Host` of `127.0.0.1:<port>` and no `Origin` (403),
+    one `Authorization: Bearer` header equal to `GOOGLE_PLAY_HTTP_TOKEN` under a constant-time
+    comparison (401), and `MCP-Protocol-Version: 2026-07-28` (400). The token must be at least 32
+    printable ASCII characters or startup fails. Handshake-era clients get a 400 here: they work
+    over stdio only, because the stateless transport keeps no session. The listener sets
+    `Connection: close` and `Cache-Control: no-store`, refuses a body over 4 MiB (413,
+    `BoundedBody`), closes a connection that has not delivered a full request within
+    `requestTimeout` (30 s; the deadline ends when the request is in, so a long tool call is not
+    cut short), closes connections past `maximumConnections` (64), and binds with `SO_REUSEADDR`
+    so a restart does not wait out `TIME_WAIT`. The HTTP pipeline is configured with `withPipeliningAssistance: false`: the assistance stops
+    reading the socket while a response is pending, so a client that hung up mid-call would go
+    unnoticed and its tool call would run on; `LocalHTTPTests` closes the socket during a call
+    and expects the in-flight Google request to be cancelled. Never bind another address, relax a check to make
+    a client work, or log the token. `LocalHTTPTests` covers every refusal status except the 413
+    over a socket (a client still sending when the server closes can lose the response, so the
+    limit is tested through `BoundedBody`), the timeout, the cap, rebinding, and a real loopback
+    round trip.
+25. **Write approval is the SDK's multi-round-trip flow, not a private one.**
+    `GOOGLE_PLAY_REQUIRE_APPROVAL` (parsed by `PlayTools.approvalRequired` with the spellings the
+    write flag takes; any other value stops startup, because reading a typo as off would run
+    writes unguarded) makes `WriteApproval.check` answer a write tool call with an
+    `inputRequired` form elicitation. It only works for a client that declares form elicitation;
+    any other client gets an error result, so a write is never approved silently. The SDK seals
+    `requestState` and binds it to the tool name and a digest of the arguments, so an approval
+    cannot carry over to different arguments, and `RequestStateProtection.consume`
+    (`WriteApproval.consume`) makes each token single-use. The key is per process: a restart
+    invalidates pending approvals. Do not read `requestState` or `inputResponses` for anything but
+    this check, and do not add a path that skips it for a write spec.
+26. **`--ask` answers from a fixed read-only allowlist.** `LocalAssistant.allowedTools` names the
+    only tools the on-device model can call, and each must also advertise `readOnlyHint`. It runs
+    with writes forced off, over an in-memory transport to the same `makeServer`. Widen the list
+    only with tools that return no purchase data, email addresses, or other personal data, since
+    that output goes to a model the user did not pick.
 
 ## MCP SDK and protocol
 
@@ -178,6 +214,24 @@ Extracted from [ShipItSwifty](https://github.com/ShipItSwifty/shipitswifty), whi
   legacy handshake, and the write gate as a client sees it.
 - **A cancelled tool call gets no result.** The `CallTool` handler rethrows `CancellationError`
   instead of turning it into a tool error.
+- **Tools bypass the SDK's `addTool` registry on purpose.** `makeServer` installs `ListTools` and
+  `CallTool` handlers through `setHandler(for:)`, so the `ToolSpec` catalog stays the one source
+  for schemas, the write gate, and dispatch. Do not mix in `addTool`: the SDK warns that a
+  low-level handler overrides its registry.
+- **Optional protocol features are registered before `start`.** `makeServer` calls `serveSkills`
+  (the embedded `plugins/` skills, `EmbeddedSkills.swift`), `serveAppResources` (the read-only
+  dashboard in `PlayDashboard.swift`, linked from `play_release_overview` and
+  `play_vitals_overview`), and `serveTasks`; the SDK requires all three before the transport
+  starts. Tools that can run long declare `execution: .taskOptional` through
+  `ToolSpec.supportsTasks`, and `CallTool` runs them with `context.runAsTask`.
+- **The SDK is pinned to the 1.x line** (`from: "1.0.0"`), which commits to source compatibility
+  within the major version. Check its release notes before raising the pin, and rerun
+  `ModernProtocolTests` and `LocalHTTPTests`.
+- **The macOS floor is 26 for the whole package, on purpose.** The SDK's graph (swift-nio
+  `ByteBuffer`, swift-collections `Deque`) uses `Span`; built for an older macOS, the binary
+  links `@rpath/libswiftCompatibilitySpan.dylib`, which only the build machine's toolchain
+  provides, so the Homebrew binary would not launch. `scripts/check-macos-binary.sh` fails CI
+  and the release when the binary links anything outside `/usr/lib` and `/System`.
 
 ## Adding an MCP tool
 
@@ -282,6 +336,8 @@ scripts/coverage-gate.sh
 xcrun swift-format lint --recursive --strict --configuration .swift-format Sources Tests
 
 python3 scripts/check-plugin.py
+# The plugin launcher refuses to start a server too old to ask for write approval.
+scripts/check-launcher.sh
 # Every Google API method mapped once in guides/tools.md (not run in CI).
 python3 scripts/check-coverage.py
 
@@ -297,6 +353,11 @@ swift package --allow-writing-to-directory "$DOCS_DIR" generate-documentation \
 # MCP smoke test — both protocol eras against the real binary; lists read tools only.
 swift build --product google-play-store-mcp
 python3 scripts/smoke-mcp.py "$(swift build --show-bin-path)/google-play-store-mcp"
+python3 scripts/smoke-http.py "$(swift build --show-bin-path)/google-play-store-mcp"
+
+# Skill embedding is current, and SemVer library consumers still resolve.
+python3 scripts/embed-skills.py --check
+scripts/check-library-consumer.sh
 ```
 
 ## Vetting a release against a real account
