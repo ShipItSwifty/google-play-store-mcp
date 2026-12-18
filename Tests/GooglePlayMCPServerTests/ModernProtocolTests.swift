@@ -218,6 +218,10 @@ struct ModernProtocolTests {
                     "arguments": .object(["packageName": .string("com.example.app")]),
                 ])
             let called = try #require(tool["result"]?.objectValue)
+            let payload = try #require(called["structuredContent"]?.objectValue)
+            let schema = try #require(ToolOutputSchema.output(for: "play_list_reviews")?.objectValue)
+            #expect(Set(schema["required"]?.arrayValue?.compactMap(\.stringValue) ?? []) == Set(payload.keys))
+            #expect(payload["reviews"]?.arrayValue != nil)
             #expect(called["resultType"] == .string("complete"))
             #expect(called["isError"] != .bool(true))
             #expect(called["structuredContent"]?.objectValue?["packageName"] == .string("com.example.app"))
@@ -356,6 +360,24 @@ struct ModernProtocolTests {
             let withoutRoots = try await wire.call(ContextProbe.name)
             #expect(withRoots["result"]?.objectValue?["hasRoots"] == .bool(true))
             #expect(withoutRoots["result"]?.objectValue?["hasRoots"] == .bool(false))
+        }
+    }
+
+    @Test("Every structured tool declares its required output fields")
+    func outputSchemas() throws {
+        for spec in PlayTools.allSpecs {
+            if spec.name == "play_api_get" {
+                #expect(spec.tool.outputSchema == nil)
+                continue
+            }
+            let schema = try #require(spec.tool.outputSchema?.objectValue, "\(spec.name)")
+            #expect(schema["type"] == .string("object"))
+            let fields = try #require(schema["properties"]?.objectValue)
+            let required = try #require(schema["required"]?.arrayValue)
+            #expect(!required.isEmpty)
+            for key in required {
+                #expect(fields[key.stringValue ?? ""] != nil)
+            }
         }
     }
 
