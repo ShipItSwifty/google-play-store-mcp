@@ -73,6 +73,18 @@ private func withWireServer(
 
 @Suite("Modern and legacy MCP wire protocol", .serialized)
 struct ModernProtocolTests {
+    @Test("Only overview tools link the bundled read-only MCP App")
+    func dashboard() async throws {
+        let names = PlayTools.allSpecs.filter { $0.tool.ui?.resourceURI == PlayDashboard.uri }.map(\.name)
+        #expect(Set(names) == ["play_release_overview", "play_vitals_overview"])
+        try await withWireServer { wire, _ in
+            let response = try await wire.call("resources/read", params: ["uri": .string(PlayDashboard.uri)])
+            let file = try #require(response["result"]?.objectValue?["contents"]?.arrayValue?.first?.objectValue)
+            #expect(file["text"] == .string(PlayDashboard.html))
+            #expect(file["mimeType"]?.stringValue?.contains("text/html") == true)
+        }
+    }
+
     @Test("Task-capable clients can poll a background overview for its tool result")
     func taskLifecycle() async throws {
         try await withWireServer { wire, _ in

@@ -239,3 +239,10 @@ in the background. Other clients receive the usual inline result. Poll with
 `tasks/get` or request cancellation with `tasks/cancel`. Records are in memory
 with a default ten-minute lifetime. After a disconnect or restart, check Play
 before repeating a write. Cancellation cannot undo a committed edit.
+
+## Overview dashboard
+
+MCP Apps hosts can display expandable tracks and rollout bars for
+`play_release_overview` and daily rates for `play_vitals_overview`.
+The bundled view renders the existing tool result locally. It makes no
+additional Play requests. Other hosts retain text and structured results.

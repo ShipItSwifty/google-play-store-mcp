@@ -92,6 +92,7 @@ struct GooglePlayMCP {
             try SkillPackage(path: name, files: ["SKILL.md": Data(embeddedSkills[name, default: ""].utf8)])
         }
         await server.serveSkills(skills)
+        try await server.serveAppResources([PlayDashboard.resource()])
         await server.serveTasks(with: TaskManager(configuration: [.defaultTimeToLive(.seconds(600))]))
 
         await server.setHandler(for: ListTools.self) { _, _ in

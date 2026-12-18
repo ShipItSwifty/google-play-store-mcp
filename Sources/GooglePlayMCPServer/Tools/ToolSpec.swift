@@ -453,7 +453,7 @@ struct ToolSpec: Sendable {
             schema["required"] = .array(required)
         }
 
-        return Tool(
+        var tool = Tool(
             name: name,
             description: description,
             inputSchema: .object(schema),
@@ -468,5 +468,9 @@ struct ToolSpec: Sendable {
             ),
             outputSchema: ToolOutputSchema.output(for: name), execution: supportsTasks ? .taskOptional : nil
         )
+        if name == "play_release_overview" || name == "play_vitals_overview" {
+            tool.ui = UIToolMetadata(resourceURI: PlayDashboard.uri)
+        }
+        return tool
     }
 }
