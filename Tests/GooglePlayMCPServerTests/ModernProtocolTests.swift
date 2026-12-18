@@ -72,6 +72,34 @@ private func withWireServer(
 
 @Suite("Modern and legacy MCP wire protocol", .serialized)
 struct ModernProtocolTests {
+    @Test("Progress is ordered and echoes only the requesting token")
+    func progress() async throws {
+        try await withWireServer { wire, _ in
+            var meta = modernMeta
+            meta["progressToken"] = .string("progress-test")
+            let data = try requestData(
+                "tools/call",
+                params: [
+                    "_meta": .object(meta), "name": .string("play_list_reviews"),
+                    "arguments": .object(["packageName": .string("com.example.app")]),
+                ])
+            try await wire.transport.send(data)
+            try await withinDeadline {
+                var iterator = wire.responses.makeAsyncIterator()
+                for value in [0, 100] {
+                    let bytes = try #require(await iterator.next())
+                    let message = try JSONDecoder().decode(Value.self, from: bytes).objectValue
+                    #expect(message?["method"] == .string("notifications/progress"))
+                    let params = message?["params"]?.objectValue
+                    #expect(params?["progressToken"] == .string("progress-test"))
+                    #expect(params?["progress"] == .int(value))
+                }
+                let result = try #require(await iterator.next())
+                #expect(try JSONDecoder().decode(Value.self, from: result).objectValue?["result"] != nil)
+            }
+        }
+    }
+
     @Test("Bundled skills are discoverable and readable without credentials")
     func bundledSkills() async throws {
         try await withWireServer { wire, _ in

@@ -91,11 +91,13 @@ public struct GooglePlayUploadService: Sendable {
 
         // 1. Create edit
         logger.info("Creating Play Store edit for package '\(packageName)'")
+        await OperationProgress.report?(10, "Creating release edit")
         let edit = try await client.createEdit(packageName: packageName)
         logger.info("Created edit: \(edit.id)")
 
         do {
             // 2. Upload artifact
+            await OperationProgress.report?(25, "Uploading artifact")
             let versionCode: Int
             if isBundle {
                 versionCode = try await uploadBundle(editId: edit.id, fileURL: artifactURL).versionCode
@@ -107,6 +109,7 @@ public struct GooglePlayUploadService: Sendable {
 
             // 3. Assign to track
             logger.info("Assigning versionCode=\(versionCode) to track '\(track)'")
+            await OperationProgress.report?(70, "Assigning release to track")
             try await assignToTrack(
                 editId: edit.id,
                 track: track,
@@ -119,6 +122,7 @@ public struct GooglePlayUploadService: Sendable {
 
             // 4. Commit edit
             logger.info("Committing Play Store edit \(edit.id)")
+            await OperationProgress.report?(90, "Committing release")
             try await client.commitEdit(packageName: packageName, editId: edit.id, options: commitOptions)
             logger.info("Play Store edit committed. versionCode=\(versionCode) is committed to track '\(track)'")
 

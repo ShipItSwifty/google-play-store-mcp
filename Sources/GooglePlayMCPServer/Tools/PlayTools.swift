@@ -64,7 +64,13 @@ enum PlayTools {
                     """
             )
         }
-        return try await spec.handler(ToolArguments(arguments, defaultPackageName: defaultPackageName), clientProvider)
+        await OperationProgress.report?(0, spec.title)
+        try Task.checkCancellation()
+        let result = try await spec.handler(ToolArguments(arguments, defaultPackageName: defaultPackageName), clientProvider)
+        if result.isError != true {
+            await OperationProgress.report?(100, "Completed")
+        }
+        return result
     }
 
     // MARK: - Read tools
