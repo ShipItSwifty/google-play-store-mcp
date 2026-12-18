@@ -85,15 +85,19 @@ struct GooglePlayMCP {
             .init(tools: PlayTools.specs(writesEnabled: writesEnabled).map(\.tool))
         }
 
-        await server.setHandler(for: CallTool.self) { params, _ in
+        await server.setHandler(for: CallTool.self) { params, context in
             do {
-                return try await PlayTools.call(
-                    name: params.name,
-                    arguments: params.arguments ?? [:],
-                    writesEnabled: writesEnabled,
-                    defaultPackageName: defaultPackageName,
-                    clientProvider: clientProvider
-                )
+                return try await OperationProgress.$report.withValue({ value, message in
+                    try? await context.reportProgress(value, total: 100, message: message)
+                }) {
+                    return try await PlayTools.call(
+                        name: params.name,
+                        arguments: params.arguments ?? [:],
+                        writesEnabled: writesEnabled,
+                        defaultPackageName: defaultPackageName,
+                        clientProvider: clientProvider
+                    )
+                }
             } catch is CancellationError {
                 // A cancelled call gets no result; reporting it as a tool error would answer a
                 // request the client has already abandoned.

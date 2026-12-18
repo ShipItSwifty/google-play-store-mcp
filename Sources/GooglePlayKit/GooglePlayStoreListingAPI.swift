@@ -456,7 +456,9 @@ extension GooglePlayClient {
                     packageName: packageName, editId: editId, language: language, imageType: imageType)
             }
             var uploaded: [GooglePlayUploadedImage] = []
-            for file in checked {
+            for (index, file) in checked.enumerated() {
+                await OperationProgress.report?(
+                    10 + 80 * Double(index) / Double(checked.count), "Uploading image \(index + 1) of \(checked.count)")
                 let image = try await uploadImage(
                     packageName: packageName, editId: editId, language: language, imageType: imageType, file: file,
                     aiGeneratedState: aiGeneratedState)

@@ -84,6 +84,7 @@ extension PlayTools {
             let fileURL = URL(fileURLWithPath: try arguments.require("filePath"))
             let type = try deobfuscationFileType(arguments, fileURL: fileURL)
             let size = try GooglePlayClient.checkedDeobfuscationFile(at: fileURL, type: type)
+            await OperationProgress.report?(10, "Uploading deobfuscation file")
             let committed = try await client().uploadDeobfuscationFile(
                 packageName: packageName, versionCode: versionCode, type: type, fileURL: fileURL,
                 commitOptions: arguments.commitOptions())
@@ -235,6 +236,7 @@ extension PlayTools {
                 throw GoogleAPIError.invalidConfiguration(reason: "'\(fileURL.lastPathComponent)' is not an .apk or .aab file.")
             }
             let size = try GooglePlayClient.checkedInternalSharingArtifact(at: fileURL, kind: kind)
+            await OperationProgress.report?(10, "Uploading sharing artifact")
             let artifact = try await client().uploadInternalSharingArtifact(packageName: packageName, kind: kind, fileURL: fileURL)
             let output = ToolOutput.InternalSharingUpload(
                 packageName: packageName, kind: kind.rawValue, fileName: fileURL.lastPathComponent, byteCount: size,
@@ -424,6 +426,7 @@ extension PlayTools {
             let outputPath = try arguments.require("outputPath")
             let overwrite = try arguments.bool("overwrite") ?? false
             let common: Set<String> = ["packageName", "source", "versionCode", "outputPath", "overwrite"]
+            await OperationProgress.report?(10, "Downloading and hashing APK")
             let file: GooglePlayDownloadedFile
             var downloadId: String?
             var variantId: Int?
