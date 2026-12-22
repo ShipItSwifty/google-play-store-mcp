@@ -55,6 +55,10 @@ public struct GooglePlayUploadService: Sendable {
     ///   - userFraction: Fraction strictly between 0 and 1, used with `.inProgress` or `.halted`.
     ///   - commitOptions: How the commit treats changes already in review. The default is Play's:
     ///     cancel them and resubmit everything.
+    ///   - rejectUnfinishedReleases: Fail before uploading when the track has a draft, staged or
+    ///     halted release, which the new release would be sent in place of. Off by default.
+    /// - Throws: ``GooglePlayCommitUnconfirmedError`` when the commit was sent but its outcome is
+    ///   not known. The edit is then left alone: check the track before trying again.
     /// - Returns: The version code of the uploaded artifact.
     @discardableResult
     public func uploadAndRelease(
@@ -65,7 +69,8 @@ public struct GooglePlayUploadService: Sendable {
         releaseNotes: [GooglePlayReleaseNote] = [],
         status: GooglePlayReleaseStatus = .completed,
         userFraction: Double? = nil,
-        commitOptions: GooglePlayCommitOptions = .default
+        commitOptions: GooglePlayCommitOptions = .default,
+        rejectUnfinishedReleases: Bool = false
     ) async throws -> Int {
         guard aabPath == nil || apkPath == nil else {
             throw GoogleAPIError.invalidConfiguration(
@@ -96,6 +101,10 @@ public struct GooglePlayUploadService: Sendable {
         logger.info("Created edit: \(edit.id)")
 
         do {
+            if rejectUnfinishedReleases {
+                try await checkNoUnfinishedRelease(editId: edit.id, track: track)
+            }
+
             // 2. Upload artifact
             await OperationProgress.report?(25, "Uploading artifact")
             let versionCode: Int
@@ -123,10 +132,20 @@ public struct GooglePlayUploadService: Sendable {
             // 4. Commit edit
             logger.info("Committing Play Store edit \(edit.id)")
             await OperationProgress.report?(90, "Committing release")
-            try await client.commitEdit(packageName: packageName, editId: edit.id, options: commitOptions)
+            do {
+                try await client.commitEdit(packageName: packageName, editId: edit.id, options: commitOptions)
+            } catch {
+                if Self.wasRefused(error) { throw error }
+                throw GooglePlayCommitUnconfirmedError(
+                    packageName: packageName, track: track, versionCode: versionCode, editID: edit.id,
+                    underlying: error)
+            }
             logger.info("Play Store edit committed. versionCode=\(versionCode) is committed to track '\(track)'")
 
             return versionCode
+        } catch let error as GooglePlayCommitUnconfirmedError {
+            logger.error("\(error.localizedDescription)")
+            throw error
         } catch {
             // An uncommitted edit lingers in the Play Console and blocks a human from starting
             // their own, so a failed run cleans up after itself, even when the failure is that the
@@ -139,6 +158,29 @@ public struct GooglePlayUploadService: Sendable {
     }
 
     // MARK: - Validation
+
+    /// Whether Google answered that it did not apply the request. A lost response, a timeout or a
+    /// server error leaves that unknown.
+    static func wasRefused(_ error: any Error) -> Bool {
+        guard case .apiError(let status, _) = error as? GoogleAPIError else { return false }
+        return (400..<500).contains(status) && status != 408
+    }
+
+    private func checkNoUnfinishedRelease(editId: String, track: String) async throws {
+        let current: GooglePlayTrack = try await client.get(try client.trackPath(packageName, editId, track))
+        let unfinished = (current.releases ?? []).filter { $0.status != .completed }
+        guard unfinished.isEmpty else {
+            let found = unfinished.map { release in
+                "\(release.status.rawValue) (version codes \((release.versionCodes ?? []).joined(separator: ", ")))"
+            }
+            throw GoogleAPIError.invalidConfiguration(
+                reason: """
+                    Google Play: track '\(track)' has a release that is not completed: \(found.joined(separator: "; ")). \
+                    Finish or remove it first, or turn the check off. Nothing was uploaded.
+                    """
+            )
+        }
+    }
 
     /// Checks the status/fraction pairing before any network call.
     ///
