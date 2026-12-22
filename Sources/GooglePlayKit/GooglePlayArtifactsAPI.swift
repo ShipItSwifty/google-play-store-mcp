@@ -347,7 +347,7 @@ extension GooglePlayClient {
     /// same edit, and commits.
     ///
     /// The release replaces the track's releases, as
-    /// ``GooglePlayUploadService/uploadAndRelease(aabPath:apkPath:track:releaseName:releaseNotes:status:userFraction:commitOptions:)``
+    /// ``GooglePlayUploadService/uploadAndRelease(aabPath:apkPath:track:releaseName:releaseNotes:status:userFraction:commitOptions:rejectUnfinishedReleases:)``
     /// does for an upload.
     ///
     /// - Parameters:

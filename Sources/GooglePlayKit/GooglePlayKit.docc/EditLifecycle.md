@@ -39,7 +39,7 @@ lost. The same `404` would answer a delete of something that never existed, so
 
 ### Writes
 
-``GooglePlayUploadService/uploadAndRelease(aabPath:apkPath:track:releaseName:releaseNotes:status:userFraction:commitOptions:)``,
+``GooglePlayUploadService/uploadAndRelease(aabPath:apkPath:track:releaseName:releaseNotes:status:userFraction:commitOptions:rejectUnfinishedReleases:)``,
 the rollout helpers, and ``GooglePlayClient/promoteRelease(packageName:fromTrack:toTrack:versionCodes:status:userFraction:releaseName:releaseNotes:commitOptions:)``
 open their own edit, make their change, and commit. If any step fails, including the commit
 itself, they delete the edit before rethrowing, a cancellation included. Cleanup errors are

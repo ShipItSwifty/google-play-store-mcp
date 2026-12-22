@@ -50,6 +50,8 @@ Extracted from [ShipItSwifty](https://github.com/ShipItSwifty/shipitswifty), whi
 2. **Writes clean up after themselves.** A failed `uploadAndRelease` or `withCommittedEdit`
    deletes its edit before rethrowing, through `discardEdit` like the reads, so a cancellation does
    not leave the edit open; cleanup errors are discarded so they cannot mask the real failure.
+   The exception: when `uploadAndRelease` cannot tell whether its commit applied, it keeps the
+   edit and throws `GooglePlayCommitUnconfirmedError`.
 3. **One error type.** Everything throws `GoogleAPIError`. Never introduce a second error enum —
    downstream consumers bridge exactly one.
 4. **All public types are `Sendable`**, Swift 6 strict concurrency throughout.
