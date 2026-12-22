@@ -1,7 +1,7 @@
 {
   "name": "shipitswifty-google-play-store",
   "displayName": "Google Play Store by ShipItSwifty",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Inspect Play releases, rollouts, vitals, reviews, store listings, products, and purchases, and drive a staged rollout safely.",
   "author": {
     "name": "ShipItSwifty",
