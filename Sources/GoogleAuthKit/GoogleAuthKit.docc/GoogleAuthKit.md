@@ -36,9 +36,10 @@ See <doc:WorkloadIdentityFederation> for the keyless setup.
 
 ### Errors
 
-Every failure is a ``GoogleAPIError``. Its `apiError` case unwraps Google's
-`{"error":{"message":…,"status":…}}` envelope, so a consumer needs one mapping into its own error
-domain and still gets readable messages.
+Every Google failure conforms to ``GoogleServiceError``, so a consumer needs one mapping into its own
+error domain. ``GoogleServiceError/googleAPIError`` is the ``GoogleAPIError`` at the root of a
+failure. Its `apiError` case unwraps Google's `{"error":{"message":…,"status":…}}` envelope, so
+messages stay readable. Cases may be added, so end a `switch` over it with `@unknown default`.
 
 ## Topics
 
@@ -55,4 +56,5 @@ domain and still gets readable messages.
 
 ### Errors
 
+- ``GoogleServiceError``
 - ``GoogleAPIError``

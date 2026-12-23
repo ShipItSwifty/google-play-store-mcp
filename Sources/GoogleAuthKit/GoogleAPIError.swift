@@ -1,10 +1,14 @@
 import Foundation
 
-/// The single error type thrown by ``GoogleAuthKit`` and `GooglePlayKit`.
+/// The request, response, and configuration failures of ``GoogleAuthKit`` and `GooglePlayKit`.
 ///
 /// One enum spans both modules deliberately: a consumer that maps these onto its own
 /// error domain (ShipItSwifty maps them onto `ShipItError`) needs exactly one bridge,
-/// not one per module.
+/// not one per module. Bridge ``GoogleServiceError`` to also cover the failures that carry more
+/// than a case can.
+///
+/// Cases may be added in a later release, so a `switch` over this enum should end with
+/// `@unknown default`.
 public enum GoogleAPIError: Error, Sendable {
     /// A Google API returned a non-2xx HTTP status, or a request failed before a response.
     /// A status code of zero identifies a transport or token-provider failure.
@@ -25,7 +29,10 @@ public enum GoogleAPIError: Error, Sendable {
     case decodingFailed(path: String, type: String, underlying: any Error)
 }
 
-extension GoogleAPIError: LocalizedError {
+extension GoogleAPIError: GoogleServiceError {
+    /// The error itself.
+    public var googleAPIError: GoogleAPIError? { self }
+
     /// A human-readable description of the error.
     public var errorDescription: String? {
         switch self {

@@ -12,6 +12,17 @@ import Testing
 @Suite("Entry point", .serialized)
 struct EntryTests {
 
+    @Test("A failed call names Google Play for every Google failure")
+    func failureText() {
+        let unconfirmed = GooglePlayCommitUnconfirmedError(
+            packageName: "com.example.app", track: "internal", versionCode: 412, editID: "edit-1",
+            underlying: CancellationError())
+
+        #expect(GooglePlayMCP.failureText(GoogleAPIError.invalidConfiguration(reason: "no key")).hasPrefix("Google Play error: "))
+        #expect(GooglePlayMCP.failureText(unconfirmed).hasPrefix("Google Play error: "))
+        #expect(GooglePlayMCP.failureText(URLError(.timedOut)).hasPrefix("Error: "))
+    }
+
     @Test(
         "CLIMode reads the version and help flags",
         arguments: [

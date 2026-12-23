@@ -20,7 +20,7 @@ The repo also ships a Claude Code plugin (`.claude-plugin/marketplace.json` →
 (`skills/*/SKILL.md`) that teach an agent how to combine the tools.
 
 Extracted from [ShipItSwifty](https://github.com/ShipItSwifty/shipitswifty), which consumes
-`GoogleAuthKit` + `GooglePlayKit` and maps `GoogleAPIError` onto its own `ShipItError`.
+`GoogleAuthKit` + `GooglePlayKit` and maps `GoogleServiceError` onto its own `ShipItError`.
 
 ## Read first on a cold start
 
@@ -52,8 +52,11 @@ Extracted from [ShipItSwifty](https://github.com/ShipItSwifty/shipitswifty), whi
    not leave the edit open; cleanup errors are discarded so they cannot mask the real failure.
    The exception: when `uploadAndRelease` cannot tell whether its commit applied, it keeps the
    edit and throws `GooglePlayCommitUnconfirmedError`.
-3. **One error type.** Everything throws `GoogleAPIError`. Never introduce a second error enum —
-   downstream consumers bridge exactly one.
+3. **One error bridge.** Every Google failure conforms to `GoogleServiceError`; downstream consumers
+   bridge that protocol. Request, response, upload, and configuration failures throw
+   `GoogleAPIError`; never introduce a second error enum. A failure that carries data a case cannot
+   is a `struct` conforming to the protocol, with a public initializer and, in `googleAPIError`, the
+   API error at its root (`GooglePlayCommitUnconfirmedError`, `GooglePlayUnfinishedReleaseError`).
 4. **All public types are `Sendable`**, Swift 6 strict concurrency throughout.
 5. **Nothing shells out.** No `Foundation.Process`, no SwiftyShell. This keeps both libraries
    Linux-clean.

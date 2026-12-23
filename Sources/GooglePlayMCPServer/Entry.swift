@@ -158,17 +158,20 @@ struct GooglePlayMCP {
                     // A cancelled call gets no result; reporting it as a tool error would answer a
                     // request the client has already abandoned.
                     throw CancellationError()
-                } catch let error as GoogleAPIError {
-                    try Task.checkCancellation()
-                    return .init(content: [.text("Google Play error: \(error.localizedDescription)")], isError: true)
                 } catch {
                     try Task.checkCancellation()
-                    return .init(content: [.text("Error: \(error.localizedDescription)")], isError: true)
+                    return .init(content: [.text(failureText(error))], isError: true)
                 }
             }
         }
 
         return server
+    }
+
+    /// The text of a failed tool call.
+    static func failureText(_ error: any Error) -> String {
+        let prefix = error is any GoogleServiceError ? "Google Play error" : "Error"
+        return "\(prefix): \(error.localizedDescription)"
     }
 
     /// Builds an authenticated client from the environment.
