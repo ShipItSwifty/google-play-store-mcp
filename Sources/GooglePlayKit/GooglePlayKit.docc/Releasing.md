@@ -96,7 +96,15 @@ Play Console to check review and publication status. Draft releases are not serv
 
 ### Handle failures
 
-Catch `GoogleAuthKit.GoogleAPIError` for authentication, request, response, and upload failures.
+Catch `any GoogleServiceError` for every Google failure. Its `googleAPIError` is the
+`GoogleAuthKit.GoogleAPIError` at the root, which covers authentication, request, response, and
+upload failures. Two failures carry more, and are worth catching first:
+
+- ``GooglePlayCommitUnconfirmedError``: the commit was sent and its outcome is not known. The edit
+  is kept. Check the track before uploading again.
+- ``GooglePlayUnfinishedReleaseError``: `rejectUnfinishedReleases` found a draft, staged, or halted
+  release on the track. Nothing was uploaded.
+
 `apiError` with status code zero indicates a transport or token-provider failure before an HTTP
 response. A failed read can also indicate unsuccessful edit cleanup.
 

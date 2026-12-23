@@ -4,7 +4,7 @@ Browse the [DocC API reference](https://shipitswifty.github.io/google-play-store
 the release walkthrough and edit lifecycle. The package requires Swift 6.3 and supports Crypto 4.5.2 through 5.x.
 
 ```swift
-.package(url: "https://github.com/ShipItSwifty/google-play-store-mcp.git", from: "0.5.0")
+.package(url: "https://github.com/ShipItSwifty/google-play-store-mcp.git", .upToNextMinor(from: "0.5.1"))
 ```
 
 ```swift
@@ -134,8 +134,39 @@ if outcomes.contains(.notFoundOnRetry) {
 
 ## Errors
 
-Both libraries throw one type, `GoogleAPIError`, so a consumer needs a single mapping to its own
-error domain. Its `apiError` case unwraps Google's `{"error":{"message":…,"status":…}}` envelope,
+Every Google failure conforms to `GoogleServiceError`, so a consumer needs a single mapping to its
+own error domain. `googleAPIError` is the `GoogleAPIError` at its root, when there is one:
+
+| Thrown | When | `googleAPIError` |
+| --- | --- | --- |
+| `GoogleAPIError` | A request, response, upload, or configuration failure | itself |
+| `GooglePlayCommitUnconfirmedError` | An upload's commit was sent and its outcome is not known | what happened to the commit, when that was an API error |
+| `GooglePlayUnfinishedReleaseError` | `rejectUnfinishedReleases` stopped an upload | `invalidConfiguration` |
+
+Classify on `googleAPIError`, but report the thrown error's own description. Handle
+`GooglePlayCommitUnconfirmedError` before anything that would retry: the release may already be on
+the track. New types and new `GoogleAPIError` cases may be added, so end a `switch` over the enum
+with `@unknown default`, and keep a fallback for errors such as `CancellationError`.
+
+```swift
+do {
+    try await uploader.uploadAndRelease(
+        aabPath: "./build/app-release.aab", track: "internal", rejectUnfinishedReleases: true)
+} catch let error as GooglePlayCommitUnconfirmedError {
+    print("Check track \(error.track) for version code \(error.versionCode) before uploading again.")
+} catch let error as GooglePlayUnfinishedReleaseError {
+    print("Finish or remove the \(error.releases.count) unfinished release(s) on \(error.track).")
+} catch let error as any GoogleServiceError {
+    switch error.googleAPIError {
+    case .apiError(let status, _): print("Google answered \(status)")
+    case .jwtGenerationFailed, .invalidConfiguration: print("Check the credentials and arguments")
+    case .uploadFailed, .decodingFailed, .none: print(error.localizedDescription)
+    @unknown default: print(error.localizedDescription)
+    }
+}
+```
+
+`GoogleAPIError`'s `apiError` case unwraps Google's `{"error":{"message":…,"status":…}}` envelope,
 so a 403 reads as `The caller does not have permission (PERMISSION_DENIED)` rather than raw JSON.
 A missing permission is not always a `403`: purchase and order calls answer `401 … insufficient
 permissions` when the service account lacks the financial permissions, so do not read every `401`

@@ -134,6 +134,11 @@ building on the lower-level edit methods.
 - ``GooglePlayCloudKmsKeyAndCert``
 - ``GooglePlayCertificateHashes``
 
+### Release failures
+
+- ``GooglePlayCommitUnconfirmedError``
+- ``GooglePlayUnfinishedReleaseError``
+
 ### Reliability
 
 - ``GooglePlayRetryPolicy``

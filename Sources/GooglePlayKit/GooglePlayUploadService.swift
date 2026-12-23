@@ -59,6 +59,8 @@ public struct GooglePlayUploadService: Sendable {
     ///     halted release, which the new release would be sent in place of. Off by default.
     /// - Throws: ``GooglePlayCommitUnconfirmedError`` when the commit was sent but its outcome is
     ///   not known. The edit is then left alone: check the track before trying again.
+    ///   ``GooglePlayUnfinishedReleaseError`` when `rejectUnfinishedReleases` stops the upload.
+    ///   Other Google failures are a `GoogleAPIError`; all of these are a `GoogleServiceError`.
     /// - Returns: The version code of the uploaded artifact.
     @discardableResult
     public func uploadAndRelease(
@@ -170,15 +172,7 @@ public struct GooglePlayUploadService: Sendable {
         let current: GooglePlayTrack = try await client.get(try client.trackPath(packageName, editId, track))
         let unfinished = (current.releases ?? []).filter { $0.status != .completed }
         guard unfinished.isEmpty else {
-            let found = unfinished.map { release in
-                "\(release.status.rawValue) (version codes \((release.versionCodes ?? []).joined(separator: ", ")))"
-            }
-            throw GoogleAPIError.invalidConfiguration(
-                reason: """
-                    Google Play: track '\(track)' has a release that is not completed: \(found.joined(separator: "; ")). \
-                    Finish or remove it first, or turn the check off. Nothing was uploaded.
-                    """
-            )
+            throw GooglePlayUnfinishedReleaseError(packageName: packageName, track: track, releases: unfinished)
         }
     }
 
