@@ -136,8 +136,8 @@ struct GooglePlayMCP {
         }
 
         await server.setHandler(for: CallTool.self) { params, context in
-            if requireApproval, writesEnabled, PlayTools.writeSpecs.contains(where: { $0.name == params.name }),
-                let response = WriteApproval.check(params, context: context, defaultPackage: defaultPackageName)
+            if requireApproval, writesEnabled, let spec = PlayTools.writeSpecs.first(where: { $0.name == params.name }),
+                let response = WriteApproval.check(params, spec: spec, context: context, defaultPackage: defaultPackageName)
             {
                 return response
             }
@@ -205,6 +205,8 @@ struct GooglePlayMCP {
             userFraction is exclusive (0 < f < 1); reach 100% with play_complete_rollout, not 1.0. \
             Play rejects lowering a rollout fraction; use play_halt_rollout, then play_resume_rollout. \
             Use play_promote_release to move a tested build between tracks without re-uploading. \
+            If a write reports that it is not known whether its changes were committed, read the current \
+            state before anything else and never repeat it blindly: the change may already be live. \
             Commits fail by default when the app already has changes in Play review; pass \
             changesInReviewBehavior=cancelInReviewAndSubmit only after the user agrees to cancel that \
             review. Replies from play_reply_to_review are public and immediate; show the exact text first.

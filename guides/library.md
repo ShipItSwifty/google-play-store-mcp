@@ -4,7 +4,7 @@ Browse the [DocC API reference](https://shipitswifty.github.io/google-play-store
 the release walkthrough and edit lifecycle. The package requires Swift 6.3 and supports Crypto 4.5.2 through 5.x.
 
 ```swift
-.package(url: "https://github.com/ShipItSwifty/google-play-store-mcp.git", .upToNextMinor(from: "0.5.1"))
+.package(url: "https://github.com/ShipItSwifty/google-play-store-mcp.git", .upToNextMinor(from: "0.5.2"))
 ```
 
 ```swift
@@ -103,8 +103,10 @@ their own.
 it — never commits. Deletion failure after a successful read is reported; deletion failure after
 a failed read does not replace the original error. Every read helper (`listTracks`, `getTrack`, `listBundles`, `listApks`,
 `releaseOverview`) goes through it. Every write (`uploadAndRelease`, the rollout helpers,
-`promoteRelease`) deletes its edit if any step fails, including the commit. Calls that are not
-edit-scoped (`listReviews`, `replyToReview`) create no edit at all.
+`promoteRelease`, and the store listing and artifact writes) deletes its edit if a step fails or Google
+refuses the commit. When a commit times out or gets a server error it may still have applied, so the
+edit is kept and the call throws `GooglePlayCommitUnconfirmedError` (uploads) or
+`GooglePlayEditCommitUnconfirmedError` (everything else). Calls that are not edit-scoped (`listReviews`, `replyToReview`) create no edit at all.
 
 This holds when the calling task is cancelled, too: the delete is sent from an unstructured task
 the cancellation does not reach, and the call returns only once it has finished or failed. The
@@ -141,11 +143,12 @@ own error domain. `googleAPIError` is the `GoogleAPIError` at its root, when the
 | --- | --- | --- |
 | `GoogleAPIError` | A request, response, upload, or configuration failure | itself |
 | `GooglePlayCommitUnconfirmedError` | An upload's commit was sent and its outcome is not known | what happened to the commit, when that was an API error |
+| `GooglePlayEditCommitUnconfirmedError` | The same, for any other write that commits an edit: rollouts, promotion, store listings, images, testers, artifacts | what happened to the commit, when that was an API error |
 | `GooglePlayUnfinishedReleaseError` | `rejectUnfinishedReleases` stopped an upload | `invalidConfiguration` |
 
 Classify on `googleAPIError`, but report the thrown error's own description. Handle
-`GooglePlayCommitUnconfirmedError` before anything that would retry: the release may already be on
-the track. New types and new `GoogleAPIError` cases may be added, so end a `switch` over the enum
+`GooglePlayCommitUnconfirmedError` and `GooglePlayEditCommitUnconfirmedError` before anything that would
+retry: the change may already be live. New types and new `GoogleAPIError` cases may be added, so end a `switch` over the enum
 with `@unknown default`, and keep a fallback for errors such as `CancellationError`.
 
 ```swift

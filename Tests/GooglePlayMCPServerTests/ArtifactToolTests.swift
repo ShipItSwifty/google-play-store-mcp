@@ -102,6 +102,8 @@ private func artifactProvider(
             return (204, "")
         case "PUT", "PATCH":
             return (200, bodyText(request) ?? "{}")
+        case "GET" where path.hasSuffix("/edits/e1/tracks/production"):
+            return (200, #"{"track":"production"}"#)
         case "GET" where path.hasSuffix("/releases"):
             return (
                 200,

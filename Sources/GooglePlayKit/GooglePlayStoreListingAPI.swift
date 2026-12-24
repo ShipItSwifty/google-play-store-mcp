@@ -11,7 +11,7 @@ private let storeLogger = Logger(label: "GooglePlayKit.StoreListing")
 /// one-to-one onto Play's `edits.listings`, `edits.images`, `edits.details`, `edits.testers`, and
 /// `edits.countryavailability` methods, for callers managing their own edit. The others open
 /// their own edit: reads inside ``withReadOnlyEdit(packageName:_:)`` (never committed), writes
-/// inside ``withCommittedEdit(packageName:options:_:)`` (deleted again if anything fails).
+/// inside ``withCommittedEdit(packageName:options:_:)`` (deleted again if the change fails).
 extension GooglePlayClient {
 
     /// The largest image `edits.images.upload` accepts, in bytes: the `maxSize` (15 MiB) Google's

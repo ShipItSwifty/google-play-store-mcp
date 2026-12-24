@@ -25,11 +25,21 @@ let versionCode = try await uploader.uploadAndRelease(
 
 Supply exactly one of `aabPath` and `apkPath`. The uploader checks the file before creating an
 edit, streams the artifact, assigns its version code to the track, and commits. If a step fails,
-it attempts to delete the edit and rethrows the original error. See <doc:EditLifecycle>.
+it attempts to delete the edit and rethrows the original error; a commit whose outcome is unknown
+keeps the edit instead. See <doc:EditLifecycle>.
 
-> Important: Uploading replaces the track's releases with the new release. If an app needs
-> older artifacts retained for device compatibility, assemble the complete desired track using
-> the lower-level edit APIs instead.
+What happens to the releases already on the track depends on the new release's status:
+
+- `.completed` replaces all of them, drafts and staged rollouts included. Pass
+  `rejectUnfinishedReleases: true` to stop before uploading when the track has one that is not
+  completed.
+- `.inProgress` and `.halted` replace the other staged or halted release, and keep the completed
+  release users already have and any draft.
+- `.draft` replaces the existing draft and keeps everything else.
+
+> Important: The new release carries only the uploaded version code. If an app needs older
+> artifacts retained for device compatibility, assemble the complete desired track using the
+> lower-level edit APIs instead.
 
 ### Stage a production release
 
@@ -67,8 +77,9 @@ try await client.promoteRelease(
 )
 ```
 
-With no `versionCodes`, the source track's completed release is promoted, along with its name and
-release notes. A completed promotion replaces the target's completed and staged releases; a
+With no `versionCodes`, the source track's newest completed release is promoted, or the one in
+progress when none is completed, along with its name and release notes. A halted release is promoted
+only when you pass its `versionCodes`; otherwise the call fails and changes nothing. A completed promotion replaces the target's completed and staged releases; a
 staged promotion keeps the target's completed release and replaces only its staged one.
 
 ### Changes already in review
@@ -98,10 +109,12 @@ Play Console to check review and publication status. Draft releases are not serv
 
 Catch `any GoogleServiceError` for every Google failure. Its `googleAPIError` is the
 `GoogleAuthKit.GoogleAPIError` at the root, which covers authentication, request, response, and
-upload failures. Two failures carry more, and are worth catching first:
+upload failures. Three failures carry more, and are worth catching first:
 
-- ``GooglePlayCommitUnconfirmedError``: the commit was sent and its outcome is not known. The edit
-  is kept. Check the track before uploading again.
+- ``GooglePlayCommitUnconfirmedError``: an upload's commit was sent and its outcome is not known. The
+  edit is kept. Check the track before uploading again.
+- ``GooglePlayEditCommitUnconfirmedError``: the same, for every other write that commits an edit, such
+  as a rollout change or a promotion. Check the app's state before repeating it.
 - ``GooglePlayUnfinishedReleaseError``: `rejectUnfinishedReleases` found a draft, staged, or halted
   release on the track. Nothing was uploaded.
 

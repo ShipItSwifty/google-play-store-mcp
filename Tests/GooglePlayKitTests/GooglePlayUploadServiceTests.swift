@@ -173,28 +173,31 @@ struct GooglePlayUploadServiceTests {
         #expect(body.contains("inProgress"))
     }
 
-    @Test("a staged rollout keeps the release users already have")
-    func stagedRolloutKeepsCompletedRelease() async throws {
+    @Test(
+        "an upload that is not completed keeps the release users already have",
+        arguments: [
+            (GooglePlayReleaseStatus.inProgress, 0.1, ["40 completed", "none draft", "42 inProgress"]),
+            (.halted, 0.1, ["40 completed", "none draft", "42 halted"]),
+            (.draft, nil, ["40 completed", "41 inProgress", "42 draft"]),
+        ] as [(GooglePlayReleaseStatus, Double?, [String])])
+    func unfinishedUploadKeepsCompletedRelease(
+        status: GooglePlayReleaseStatus, fraction: Double?, expected: [String]
+    ) async throws {
         let (path, directory) = try makeTempArtifact(named: "app-release.aab")
         defer { try? FileManager.default.removeItem(at: directory) }
+        let server = StatefulPlayServer([
+            "production": [
+                GooglePlayRelease(versionCodes: ["40"], status: .completed),
+                GooglePlayRelease(versionCodes: ["41"], status: .inProgress, userFraction: 0.5),
+                GooglePlayRelease(status: .draft),
+            ]
+        ])
 
-        let (client, sessionID) = makeClient { request in
-            let url = request.url?.absoluteString ?? ""
-            if url.contains("/upload/") { return .json(#"{"versionCode":2}"#) }
-            if request.httpMethod == "GET" {
-                return .json(#"{"track":"production","releases":[{"versionCodes":["1"],"status":"completed"}]}"#)
-            }
-            if request.httpMethod == "PUT" { return .json(#"{"track":"production"}"#) }
-            return .json(#"{"id":"e"}"#)
-        }
+        let uploader = GooglePlayUploadService(client: server.client().client, packageName: "com.example.app")
+        try await uploader.uploadAndRelease(aabPath: path, track: "production", status: status, userFraction: fraction)
 
-        let uploader = GooglePlayUploadService(client: client, packageName: "com.example.app")
-        try await uploader.uploadAndRelease(aabPath: path, track: "production", status: .inProgress, userFraction: 0.1)
-
-        let put = try #require(MockURLProtocol.requests(for: sessionID).first { $0.method == "PUT" })
-        let body = try #require(put.body.map { String(decoding: $0, as: UTF8.self) })
-        #expect(body.contains(#""completed""#))
-        #expect(body.contains(#""inProgress""#))
+        let live = server.liveReleases(on: "production").map { "\($0.versionCodes?.first ?? "none") \($0.status.rawValue)" }
+        #expect(live == expected)
     }
 
     @Test("a boundary fraction is rejected", arguments: [0.0, 1.0, -0.5, 2.0])

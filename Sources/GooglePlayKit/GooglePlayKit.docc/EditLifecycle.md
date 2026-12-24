@@ -9,7 +9,8 @@ them you open an edit, work inside it, and then either **commit** it, which appl
 atomically, or **delete** it, which discards them.
 
 An abandoned edit is not harmless. It shows in the Play Console as a pending change and blocks a
-person from starting their own edit until it expires. GooglePlayKit therefore attempts to delete every throwaway or failed edit.
+person from starting their own edit until it expires. GooglePlayKit therefore attempts to delete every
+throwaway or failed edit. The one it keeps is an edit whose commit may have applied.
 
 ### Reads
 
@@ -41,10 +42,15 @@ lost. The same `404` would answer a delete of something that never existed, so
 
 ``GooglePlayUploadService/uploadAndRelease(aabPath:apkPath:track:releaseName:releaseNotes:status:userFraction:commitOptions:rejectUnfinishedReleases:)``,
 the rollout helpers, and ``GooglePlayClient/promoteRelease(packageName:fromTrack:toTrack:versionCodes:status:userFraction:releaseName:releaseNotes:commitOptions:)``
-open their own edit, make their change, and commit. If any step fails, including the commit
-itself, they delete the edit before rethrowing, a cancellation included. Cleanup errors are
+open their own edit, make their change, and commit. If a step fails or Google refuses the commit,
+they delete the edit before rethrowing, a cancellation included. Cleanup errors are
 discarded so they cannot mask the failure that matters. ``GooglePlayClient/withCommittedEdit(packageName:options:_:)`` gives you
 the same guarantee for your own changes.
+
+A commit that times out, loses its connection, or gets a server error may still have applied. These
+writes then keep the edit and throw ``GooglePlayEditCommitUnconfirmedError``, or
+``GooglePlayCommitUnconfirmedError`` for an upload, instead of reporting a plain failure. Read the
+app's current state before trying again.
 
 A commit, by default, cancels changes already in Play review and resubmits them with yours. Pass
 ``GooglePlayCommitOptions`` to fail instead.
@@ -56,7 +62,9 @@ A commit, by default, cancels changes already in Play review and resubmits them 
 - Play rejects *lowering* a fraction. To reduce exposure, halt; resume later from the recorded
   fraction, or complete the rollout to reach every user.
 - A track `PUT` replaces the whole `releases` array, so the rollout helpers send every sibling
-  release back unchanged. Sending only the modified release would delete the others.
+  release back unchanged. Sending only the modified release would delete the others. A promotion, an
+  externally hosted APK, and an upload that is not `completed` send back the releases the new one
+  does not supersede.
 
 ### Limits of the API
 

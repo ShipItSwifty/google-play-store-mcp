@@ -363,7 +363,9 @@ enum PlayTools {
             name: "play_upload_and_release",
             description: """
                 Upload an AAB or APK and release it to a track in one committed edit. Provide \
-                exactly one of aabPath or apkPath. This publishes to real users — confirm the track \
+                exactly one of aabPath or apkPath. A completed release (the default) replaces every \
+                release on the track, drafts and staged rollouts included; any other status keeps the \
+                completed release users already have. This publishes to real users — confirm the track \
                 and rollout fraction before calling.
                 """,
             arguments: [
@@ -418,8 +420,10 @@ enum PlayTools {
             name: "play_promote_release",
             description: """
                 Release version codes already on one track to another (e.g. internal to production) \
-                and commit, without uploading again. By default promotes the source track's completed \
-                release. This publishes to real users — confirm both tracks, status, and fraction first.
+                and commit, without uploading again. By default promotes the source track's newest \
+                completed release, or the one in progress when none is completed; a halted release is \
+                promoted only when versionCodes names it. This publishes to real users — confirm both \
+                tracks, status, and fraction first.
                 """,
             arguments: [
                 packageArgument,
@@ -427,7 +431,11 @@ enum PlayTools {
                 .string("toTrack", "Track to promote to, e.g. production.", required: true),
                 .stringArray(
                     "versionCodes",
-                    "Version codes to promote; they must be in one release on fromTrack. Defaults to its completed release."),
+                    """
+                    Version codes to promote; they must be in one release on fromTrack. Defaults to its newest \
+                    completed release, else the one in progress; required for a halted one.
+                    """
+                ),
                 .string(
                     "status", "Status of the new release on toTrack. Defaults to completed.",
                     allowedValues: releaseStatuses),

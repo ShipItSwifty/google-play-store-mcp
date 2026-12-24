@@ -161,11 +161,15 @@ public struct GooglePlayUploadService: Sendable {
 
     // MARK: - Validation
 
-    /// Whether Google answered that it did not apply the request. A lost response, a timeout or a
-    /// server error leaves that unknown.
+    /// Whether a commit is known not to have applied: Google refused it, or it was never sent
+    /// because the request could not be signed or built. A lost response, a timeout or a server error
+    /// leaves that unknown.
     static func wasRefused(_ error: any Error) -> Bool {
-        guard case .apiError(let status, _) = error as? GoogleAPIError else { return false }
-        return (400..<500).contains(status) && status != 408
+        switch error as? GoogleAPIError {
+        case .apiError(let status, _): (400..<500).contains(status) && status != 408
+        case .jwtGenerationFailed, .invalidConfiguration: true
+        default: false
+        }
     }
 
     private func checkNoUnfinishedRelease(editId: String, track: String) async throws {

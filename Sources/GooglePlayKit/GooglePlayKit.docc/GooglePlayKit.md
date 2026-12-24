@@ -137,6 +137,7 @@ building on the lower-level edit methods.
 ### Release failures
 
 - ``GooglePlayCommitUnconfirmedError``
+- ``GooglePlayEditCommitUnconfirmedError``
 - ``GooglePlayUnfinishedReleaseError``
 
 ### Reliability
