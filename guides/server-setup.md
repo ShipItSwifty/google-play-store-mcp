@@ -224,15 +224,18 @@ same format (for example, Codex under `~/.codex/skills`) can use them as-is.
 | A write fails because changes are already in review | The write tools default to `changesInReviewBehavior: errorIfInReview` so they never cancel someone else's submission. Wait for the review, or pass `cancelInReviewAndSubmit` once the user agrees to cancel it. |
 | A commit is rejected asking for `changesNotSentForReview` | Pass `changesNotSentForReview: true`; then send the change for review from the Play Console. |
 | No reviews returned | Google only serves about the last 7 days. |
-| Play Console shows a pending edit you did not make | Should not come from this server: every read deletes its edit, and failed writes delete theirs. Check for another tool holding an edit. Play also expires abandoned edits on its own. |
+| Play Console shows a pending edit you did not make | Should not come from this server: every read deletes its edit, and failed writes delete theirs. The exception is a write that says it is not known whether its changes were committed: it keeps the edit, so check the app's state before repeating it. Otherwise check for another tool holding an edit. Play also expires abandoned edits on its own. |
 
 ## Interactive write approval
 
 Set `GOOGLE_PLAY_REQUIRE_APPROVAL=1` alongside `GOOGLE_PLAY_ENABLE_WRITES=1`
 to require a form response before each write, including local downloads.
 Clients without form elicitation cannot write in this mode. Existing confirmation
-arguments still apply. Review the full arguments in the host, since the prompt
-omits sensitive identifiers. Use a trusted host because the host supplies the
+arguments still apply. The prompt lists every argument of the call, and says what
+leaving out a deciding one means, such as a release `status` that defaults to every
+user. Purchase tokens, order ids, and transaction ids are abbreviated, developer
+payloads are withheld, and a very long value is cut with a notice, so review the
+full arguments in the host as well. Use a trusted host because the host supplies the
 answer. Modern approval tokens expire after five minutes and work once.
 
 ## Background work

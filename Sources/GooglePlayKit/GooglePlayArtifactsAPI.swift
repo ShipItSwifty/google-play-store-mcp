@@ -10,7 +10,8 @@ private let artifactLogger = Logger(label: "GooglePlayKit.Artifacts")
 /// and `patch`, `edits.expansionfiles`, `edits.deobfuscationfiles.upload`, and
 /// `edits.apks.addexternallyhosted`, for callers managing their own edit. The other methods open
 /// their own edit when they need one: reads inside ``withReadOnlyEdit(packageName:_:)``, writes
-/// inside ``withCommittedEdit(packageName:options:_:)``, which deletes the edit if anything fails.
+/// inside ``withCommittedEdit(packageName:options:_:)``, which deletes the edit if the change fails
+/// and keeps it only when the commit's outcome is unknown.
 ///
 /// Internal app sharing, generated APKs, system APK variants, device tier configs, app recovery
 /// actions, and the edit-free release list are not edit-scoped: a write there applies as soon as
@@ -346,9 +347,10 @@ extension GooglePlayClient {
     /// Registers an externally hosted APK in one edit, optionally releases it to a track in the
     /// same edit, and commits.
     ///
-    /// The release replaces the track's releases, as
-    /// ``GooglePlayUploadService/uploadAndRelease(aabPath:apkPath:track:releaseName:releaseNotes:status:userFraction:commitOptions:rejectUnfinishedReleases:)``
-    /// does for an upload.
+    /// The release replaces only the releases it supersedes, as a promotion does: a `completed`
+    /// release replaces the completed and staged ones, a staged or halted release replaces the other
+    /// staged or halted one and keeps the completed release users already have, and a `draft`
+    /// replaces the existing draft.
     ///
     /// - Parameters:
     ///   - packageName: The app's package name, such as `com.example.app`.
@@ -391,8 +393,13 @@ extension GooglePlayClient {
                     let release = GooglePlayRelease(
                         name: releaseName, versionCodes: ["\(versionCode)"], status: status,
                         userFraction: (status == .inProgress || status == .halted) ? userFraction : nil)
+                    // Setting a track replaces all of its releases, so the ones that stay are sent back.
+                    let current: GooglePlayTrack = try await get(try trackPath(packageName, editId, track))
+                    let superseded = Self.supersededStatuses(by: status)
+                    let kept = (current.releases ?? []).filter { !superseded.contains($0.status) }
                     _ = try await setTrack(
-                        packageName: packageName, editId: editId, track: GooglePlayTrack(track: track, releases: [release]))
+                        packageName: packageName, editId: editId,
+                        track: GooglePlayTrack(track: track, releases: kept + [release]))
                 }
                 return GooglePlayCommittedEdit(editId: editId, value: added)
             }

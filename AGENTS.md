@@ -50,13 +50,18 @@ Extracted from [ShipItSwifty](https://github.com/ShipItSwifty/shipitswifty), whi
 2. **Writes clean up after themselves.** A failed `uploadAndRelease` or `withCommittedEdit`
    deletes its edit before rethrowing, through `discardEdit` like the reads, so a cancellation does
    not leave the edit open; cleanup errors are discarded so they cannot mask the real failure.
-   The exception: when `uploadAndRelease` cannot tell whether its commit applied, it keeps the
-   edit and throws `GooglePlayCommitUnconfirmedError`.
+   The exception: when a commit was sent and its outcome is unknown (a timeout, a lost connection,
+   `408`, or `5xx`), the edit is kept and `uploadAndRelease` throws
+   `GooglePlayCommitUnconfirmedError`, `withCommittedEdit` `GooglePlayEditCommitUnconfirmedError`.
+   `GooglePlayUploadService.wasRefused` decides which failures are known not to have applied.
+   A track `PUT` replaces every release, so a write that adds one reads the track in the same edit
+   and sends back what `supersededStatuses(by:)` does not cover (a `completed` upload replaces all).
 3. **One error bridge.** Every Google failure conforms to `GoogleServiceError`; downstream consumers
    bridge that protocol. Request, response, upload, and configuration failures throw
    `GoogleAPIError`; never introduce a second error enum. A failure that carries data a case cannot
    is a `struct` conforming to the protocol, with a public initializer and, in `googleAPIError`, the
-   API error at its root (`GooglePlayCommitUnconfirmedError`, `GooglePlayUnfinishedReleaseError`).
+   API error at its root (`GooglePlayCommitUnconfirmedError`, `GooglePlayEditCommitUnconfirmedError`,
+   `GooglePlayUnfinishedReleaseError`).
 4. **All public types are `Sendable`**, Swift 6 strict concurrency throughout.
 5. **Nothing shells out.** No `Foundation.Process`, no SwiftyShell. This keeps both libraries
    Linux-clean.
@@ -202,7 +207,10 @@ Extracted from [ShipItSwifty](https://github.com/ShipItSwifty/shipitswifty), whi
     `requestState` and binds it to the tool name and a digest of the arguments, so an approval
     cannot carry over to different arguments, and `RequestStateProtection.consume`
     (`WriteApproval.consume`) makes each token single-use. The key is per process: a restart
-    invalidates pending approvals. Do not read `requestState` or `inputResponses` for anything but
+    invalidates pending approvals. `WriteApproval.message` lists every argument of the call and what
+    omitting a deciding one means; it never drops one silently, abbreviates purchase identifiers
+    (invariant 19), and escapes characters that could forge a line. Add a new tool's deciding
+    default to `omissionMeaning` and a new purchase identifier to `purchaseIdentifiers`. Do not read `requestState` or `inputResponses` for anything but
     this check, and do not add a path that skips it for a write spec.
 26. **`--ask` answers from a fixed read-only allowlist.** `LocalAssistant.allowedTools` names the
     only tools the on-device model can call, and each must also advertise `readOnlyHint`. It runs

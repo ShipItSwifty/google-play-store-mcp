@@ -307,7 +307,7 @@ struct GooglePlayArtifactEditTests {
                 if method == "POST", path == "\(api)/edits/e1/apks/externallyHosted" {
                     return .json(#"{"externallyHostedApk":{"packageName":"com.example.app","versionCode":42}}"#)
                 }
-                if method == "PUT", path == "\(api)/edits/e1/tracks/production" { return .json(#"{"track":"production"}"#) }
+                if path == "\(api)/edits/e1/tracks/production" { return .json(#"{"track":"production"}"#) }
                 return nil
             })
         let apk = GooglePlayExternallyHostedApk(json: [
@@ -326,6 +326,35 @@ struct GooglePlayArtifactEditTests {
         #expect(release["versionCodes"] as? [String] == ["42"])
         #expect(release["userFraction"] as? Double == 0.1)
         #expect(requests.filter { $0.encodedPath.hasSuffix(":commit") }.count == 1)
+    }
+
+    @Test(
+        "releasing an externally hosted APK keeps the releases it does not supersede",
+        arguments: [
+            (GooglePlayReleaseStatus.inProgress, 0.1, ["40 completed", "none draft", "42 inProgress"]),
+            (.halted, 0.1, ["40 completed", "none draft", "42 halted"]),
+            (.draft, nil, ["40 completed", "41 inProgress", "42 draft"]),
+            (.completed, nil, ["none draft", "42 completed"]),
+        ] as [(GooglePlayReleaseStatus, Double?, [String])])
+    func externallyHostedKeepsLiveRelease(status: GooglePlayReleaseStatus, fraction: Double?, expected: [String]) async throws {
+        let server = StatefulPlayServer([
+            "production": [
+                GooglePlayRelease(versionCodes: ["40"], status: .completed),
+                GooglePlayRelease(versionCodes: ["41"], status: .inProgress, userFraction: 0.5),
+                GooglePlayRelease(status: .draft),
+            ]
+        ])
+        let (client, _) = server.client()
+        let apk = GooglePlayExternallyHostedApk(json: [
+            "packageName": .string("com.example.app"), "versionCode": .number(42),
+            "externallyHostedUrl": .string("https://downloads.example.test/app.apk"),
+        ])
+
+        _ = try await client.addExternallyHostedApk(
+            packageName: "com.example.app", apk: apk, track: "production", status: status, userFraction: fraction)
+
+        let live = server.liveReleases(on: "production").map { "\($0.versionCodes?.first ?? "none") \($0.status.rawValue)" }
+        #expect(live == expected)
     }
 
     @Test("an externally hosted APK is checked before any request")

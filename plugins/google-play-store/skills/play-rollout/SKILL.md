@@ -50,6 +50,8 @@ a bad rollout before. Follow them in order.
    - If the call fails because changes are already in review, tell the user what is in review and
      ask before retrying with `changesInReviewBehavior: cancelInReviewAndSubmit`: that cancels the
      pending review.
+   - If the call says it is not known whether the changes were committed, go to step 7 before anything
+     else and do not repeat the call unless the track shows the change did not apply.
 7. **Verify.** Call `play_get_track` again and report the new state.
 
 ## Rules the API enforces

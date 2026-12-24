@@ -160,8 +160,9 @@ extension PlayTools {
             name: "play_add_externally_hosted_apk",
             description: """
                 Register an APK hosted at your own https URL instead of uploading it, in one edit and one \
-                commit; optionally release it to a track in the same edit (that release replaces the \
-                track's releases, as play_upload_and_release does). Google allows this only for Managed \
+                commit; optionally release it to a track in the same edit. That release replaces only what it \
+                supersedes: completed (the default) replaces the completed and staged releases, and any \
+                other status keeps the completed release users already have. Google allows this only for Managed \
                 Play apps restricted to an organization. To upload an APK file to Play, use \
                 play_upload_and_release with apkPath.
                 """,

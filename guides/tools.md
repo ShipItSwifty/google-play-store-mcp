@@ -70,7 +70,7 @@ values without parsing it.
 | `play_halt_rollout` | write | encoding only | Halt an in-progress rollout, keeping its fraction |
 | `play_resume_rollout` | write | mocked only | Resume a halted rollout at its fraction, or a new one |
 | `play_complete_rollout` | write | mocked only | Take an in-progress or halted rollout to 100% |
-| `play_promote_release` | write | mocked only | Release version codes from one track to another without re-uploading |
+| `play_promote_release` | write | mocked only | Release version codes from one track to another without re-uploading. A halted release needs its `versionCodes` named |
 | `play_upload_and_release` | write | mocked only | Upload an AAB/APK and release it to a track |
 | `play_reply_to_review` | write | mocked only | Publicly reply to a review, or replace the reply |
 | `play_upload_data_safety_labels` | write | mocked only | Replace the Data safety declaration with a Safety Labels CSV, from a file (`csvPath`) or inline |
@@ -90,7 +90,7 @@ values without parsing it.
 | `play_create_track` | write | mocked only | Create a closed testing track (`wear:` and `automotive:` names get that form factor) |
 | `play_upload_deobfuscation_file` | write | mocked only | Attach a ProGuard/R8 `mapping.txt` or a native symbols `.zip` to an uploaded version |
 | `play_manage_expansion_file` | write | mocked only | Upload an APK's main or patch `.obb`, or point it at another APK's file |
-| `play_add_externally_hosted_apk` | write | mocked only | Register an APK hosted on your own server (enterprise), optionally releasing it to a track |
+| `play_add_externally_hosted_apk` | write | mocked only | Register an APK hosted on your own server (enterprise), optionally releasing it to a track beside the releases it does not supersede |
 | `play_upload_internal_sharing_artifact` | write | mocked only | Upload an `.apk` or `.aab` for internal app sharing and return the install link |
 | `play_manage_app_recovery` | write | mocked only | Create a draft app recovery action, or deploy, cancel, or widen one (`confirm`) |
 | `play_create_device_tier_config` | write | mocked only | Create a device tier config (configs cannot be edited or deleted afterwards) |
@@ -144,6 +144,11 @@ on the first attempt is still an error.
 
 A tool call the host cancels still deletes the edit it opened: the cleanup is sent from outside
 the cancelled call and the call waits for it, so no draft edit is left behind.
+
+A commit that times out or gets a server error may still have applied. The tool then fails saying it
+is not known whether the changes were committed, and keeps the edit. Read the current state (for
+example with `play_get_track`) before repeating the call: a repeated `play_upload_images`, for one,
+would add the same images twice.
 
 Numeric arguments are read strictly: a value that is not a finite number fails the call, and
 `maxResults` on `play_list_reviews` is clamped into its advertised range however large it is.

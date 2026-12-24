@@ -132,6 +132,23 @@ struct ModernProtocolTests {
         }
     }
 
+    @Test("The approval form a client receives shows the tracks being promoted between")
+    func approvalPromptOnTheWire() async throws {
+        try await withWireServer(writesEnabled: true, requireApproval: true) { wire, _ in
+            var meta = modernMeta
+            meta[MetaKey.clientCapabilities] = ["elicitation": ["form": [:]]]
+            let challenge = try await wire.call(
+                "tools/call",
+                params: [
+                    "_meta": .object(meta), "name": "play_promote_release",
+                    "arguments": ["packageName": "com.example.app", "fromTrack": "beta", "toTrack": "production"],
+                ])
+            let request = challenge["result"]?.objectValue?["inputRequests"]?.objectValue?["approval"]?.objectValue
+            let message = try #require(request?["params"]?.objectValue?["message"]?.stringValue)
+            #expect(message.contains(#"fromTrack = "beta""#) && message.contains(#"toTrack = "production""#))
+        }
+    }
+
     @Test(
         "A declined or unticked approval runs nothing",
         arguments: [

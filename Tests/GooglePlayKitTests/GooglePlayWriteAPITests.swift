@@ -17,22 +17,6 @@ private func makeClient(
     return (GooglePlayClient(tokenProvider: { "test-token" }, session: session, retryPolicy: retryPolicy), sessionID)
 }
 
-/// The request body, read from the stream URLSession turns it into before a protocol sees it.
-private func bodyText(_ request: URLRequest) -> String? {
-    if let body = request.httpBody { return String(data: body, encoding: .utf8) }
-    guard let stream = request.httpBodyStream else { return nil }
-    stream.open()
-    defer { stream.close() }
-    var data = Data()
-    var buffer = [UInt8](repeating: 0, count: 4096)
-    while stream.hasBytesAvailable {
-        let read = stream.read(&buffer, maxLength: buffer.count)
-        if read <= 0 { break }
-        data.append(buffer, count: read)
-    }
-    return String(data: data, encoding: .utf8)
-}
-
 /// Answers edit create/commit/delete, serves `tracks` by name on GET, and echoes PUT bodies.
 private func trackServer(
     _ tracks: [String: String],
@@ -51,7 +35,7 @@ private func trackServer(
             let name = String(path.split(separator: "/").last ?? "")
             return tracks[name].map { .json($0) } ?? .error(statusCode: 404, body: "no track \(name)")
         case "PUT":
-            return .json(bodyText(request) ?? "{}")
+            return MockHTTPResponse(statusCode: 200, body: sentBody(request) ?? Data("{}".utf8))
         default:
             return .error(statusCode: 404, body: "unexpected")
         }
@@ -418,6 +402,26 @@ struct GooglePlayPromotionTests {
         #expect(throws: GoogleAPIError.self) {
             _ = try GooglePlayClient.promotionSource(in: [GooglePlayRelease(status: .draft)], track: "t", versionCodes: nil)
         }
+    }
+
+    @Test("a halted release is not promoted unless its version codes are named")
+    func haltedReleaseNeedsVersionCodes() async throws {
+        let halted = GooglePlayRelease(versionCodes: ["412"], status: .halted, userFraction: 0.1)
+        let live = GooglePlayRelease(versionCodes: ["400"], status: .completed)
+        let server = StatefulPlayServer(["beta": [halted], "production": [live]])
+        let (client, _) = server.client()
+
+        let error = await #expect(throws: GoogleAPIError.self) {
+            try await client.promoteRelease(packageName: "com.example.app", fromTrack: "beta", toTrack: "production")
+        }
+        let message = try #require(error?.errorDescription)
+        #expect(message.contains("halted") && message.contains("412") && message.contains("versionCodes"))
+        #expect(server.liveReleases(on: "production").map(\.versionCodes) == [["400"]])
+        #expect(server.openEdits.isEmpty)
+
+        try await client.promoteRelease(
+            packageName: "com.example.app", fromTrack: "beta", toTrack: "production", versionCodes: ["412"])
+        #expect(server.liveReleases(on: "production").map(\.versionCodes) == [["412"]])
     }
 }
 

@@ -176,27 +176,43 @@ extension GooglePlayClient {
         try await put(try trackPath(packageName, editId, track.track), body: track)
     }
 
-    /// Runs `body` inside a new edit and commits it, deleting the edit instead if anything throws.
+    /// Runs `body` inside a new edit and commits it, deleting the edit instead if `body` throws or
+    /// Google refuses the commit.
     ///
-    /// The write-side counterpart of ``withReadOnlyEdit(packageName:_:)``. A failed commit also
-    /// deletes the edit, so a rejected change never lingers as a pending edit in the Play Console.
-    /// The deletion is sent even when the calling task has been cancelled; the cancellation is
-    /// still what this throws.
+    /// The write-side counterpart of ``withReadOnlyEdit(packageName:_:)``. A rejected change never
+    /// lingers as a pending edit in the Play Console: the deletion is sent even when the calling
+    /// task has been cancelled, and the original error is still what this throws. A task cancelled
+    /// before the commit is sent throws `CancellationError` and commits nothing.
+    ///
+    /// - Throws: ``GooglePlayEditCommitUnconfirmedError`` when the commit was sent but its outcome is
+    ///   not known, such as after a timeout or a server error. The edit is then left alone, since the
+    ///   change may already be live: check the app's state before trying again.
     public func withCommittedEdit<T>(
         packageName: String,
         options: GooglePlayCommitOptions = .default,
         _ body: (String) async throws -> T
     ) async throws -> T {
         let edit = try await createEdit(packageName: packageName)
+        let result: T
         do {
-            let result = try await body(edit.id)
-            try await commitEdit(packageName: packageName, editId: edit.id, options: options)
-            return result
+            result = try await body(edit.id)
+            // A cancelled task cannot send the commit, so this is known not to have applied.
+            try Task.checkCancellation()
         } catch {
             // Cleanup must not mask the original failure.
             try? await discardEdit(packageName: packageName, editId: edit.id)
             throw error
         }
+        do {
+            try await commitEdit(packageName: packageName, editId: edit.id, options: options)
+        } catch {
+            guard GooglePlayUploadService.wasRefused(error) else {
+                throw GooglePlayEditCommitUnconfirmedError(packageName: packageName, editID: edit.id, underlying: error)
+            }
+            try? await discardEdit(packageName: packageName, editId: edit.id)
+            throw error
+        }
+        return result
     }
 
     /// Changes the staged-rollout fraction of the in-progress release on a track, and commits.
@@ -351,8 +367,9 @@ extension GooglePlayClient {
     ///   - fromTrack: The track to promote from.
     ///   - toTrack: The track to promote to.
     ///   - versionCodes: Which version codes to promote. They must all belong to one release on
-    ///     `fromTrack`. When `nil`, the source track's `completed` release is promoted, falling
-    ///     back to its `inProgress`, then `halted` release.
+    ///     `fromTrack`. When `nil`, the source track's newest `completed` release is promoted, or its
+    ///     `inProgress` one when none is completed. A `halted` release is promoted only when its
+    ///     version codes are given, since a rollout is usually halted because of a problem.
     ///   - status: The status of the new release on `toTrack`.
     ///   - userFraction: Required for `.inProgress`, optional for `.halted`, rejected otherwise.
     ///   - releaseName: Defaults to the source release's name.
@@ -437,11 +454,21 @@ extension GooglePlayClient {
             }
             return match
         }
-        for status in [GooglePlayReleaseStatus.completed, .inProgress, .halted] {
+        for status in [GooglePlayReleaseStatus.completed, .inProgress] {
             let matching = candidates.filter { $0.status == status }
             if let newest = matching.max(by: { Self.highestCode($0) < Self.highestCode($1) }) {
                 return newest
             }
+        }
+        // Only halted releases are left. Someone stopped them, so promoting one takes naming it.
+        let halted = candidates.flatMap { $0.versionCodes ?? [] }
+        guard halted.isEmpty else {
+            throw GoogleAPIError.invalidConfiguration(
+                reason: """
+                    Google Play: the only release to promote on '\(track)' is halted (version codes \
+                    \(halted.joined(separator: ", "))). To promote it anyway, pass its versionCodes.
+                    """
+            )
         }
         throw GoogleAPIError.invalidConfiguration(
             reason: "Google Play: track '\(track)' has no release with version codes to promote")

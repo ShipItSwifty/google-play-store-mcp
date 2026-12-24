@@ -1,5 +1,6 @@
 import Foundation
 import GoogleAuthKit
+import Synchronization
 import Testing
 
 @testable import GooglePlayKit
@@ -106,5 +107,112 @@ struct GooglePlayCommitOutcomeTests {
             rejectUnfinished: true)
 
         #expect(result.error == nil)
+    }
+
+    @Test(
+        "A rollout change whose commit gets no clear answer says so and keeps the edit",
+        arguments: [
+            StatefulPlayServer.Commit.appliesThenFails(status: 503), .appliesThenFails(status: 500),
+            .appliesThenFails(status: 408), .appliesThenTimesOut,
+        ])
+    func unconfirmedRollout(commit: StatefulPlayServer.Commit) async throws {
+        let server = StatefulPlayServer(
+            ["production": [GooglePlayRelease(versionCodes: ["412"], status: .inProgress, userFraction: 0.5)]],
+            commit: commit)
+        let (client, sessionID) = server.client()
+
+        let thrown = await #expect(throws: GooglePlayEditCommitUnconfirmedError.self) {
+            try await client.completeRollout(packageName: "com.example.app", track: "production")
+        }
+
+        // The change did go live, which is what a plain failure would have hidden.
+        #expect(server.liveReleases(on: "production").map(\.status) == [.completed])
+        let error = try #require(thrown)
+        #expect(error.packageName == "com.example.app" && error.editID == "edit-1")
+        #expect(error.googleAPIError != nil)
+        #expect(error.localizedDescription.contains("not known whether"))
+        let requests = MockURLProtocol.requests(for: sessionID)
+        #expect(!requests.contains { $0.method == "DELETE" })
+        #expect(requests.filter { $0.path.hasSuffix(":commit") }.count == 1)
+    }
+
+    @Test("Promotion and store changes report an unknown commit the same way")
+    func unconfirmedOtherWrites() async throws {
+        let server = StatefulPlayServer(
+            ["beta": [GooglePlayRelease(versionCodes: ["7"], status: .completed)], "production": []],
+            commit: .appliesThenTimesOut)
+        let (client, _) = server.client()
+        await #expect(throws: GooglePlayEditCommitUnconfirmedError.self) {
+            try await client.promoteRelease(packageName: "com.example.app", fromTrack: "beta", toTrack: "production")
+        }
+        await #expect(throws: GooglePlayEditCommitUnconfirmedError.self) {
+            try await client.withCommittedEdit(packageName: "com.example.app") { _ in }
+        }
+    }
+
+    @Test("A refused commit of a rollout change discards the edit and changes nothing", arguments: [400, 403, 409, 429])
+    func refusedRollout(status: Int) async throws {
+        let server = StatefulPlayServer(
+            ["production": [GooglePlayRelease(versionCodes: ["412"], status: .inProgress, userFraction: 0.5)]],
+            commit: .refused(status: status))
+        let (client, _) = server.client()
+
+        await #expect(throws: GoogleAPIError.self) {
+            try await client.haltRollout(packageName: "com.example.app", track: "production")
+        }
+        #expect(server.liveReleases(on: "production").map(\.status) == [.inProgress])
+        #expect(server.openEdits.isEmpty)
+    }
+
+    @Test("A server error before the commit is still a plain failure that discards the edit")
+    func failedBody() async throws {
+        let server = StatefulPlayServer(["production": []])
+        let (client, sessionID) = server.client()
+
+        await #expect(throws: GoogleAPIError.self) {
+            try await client.withCommittedEdit(packageName: "com.example.app") { _ in
+                throw GoogleAPIError.apiError(statusCode: 503, body: "unavailable")
+            }
+        }
+        #expect(server.openEdits.isEmpty)
+        #expect(!MockURLProtocol.requests(for: sessionID).contains { $0.path.hasSuffix(":commit") })
+    }
+
+    @Test("A task cancelled before the commit is sent is a cancellation, not an unknown outcome")
+    func cancelledBeforeCommit() async throws {
+        let server = StatefulPlayServer(["production": []])
+        let (client, sessionID) = server.client()
+
+        let task = Task {
+            try await client.withCommittedEdit(packageName: "com.example.app") { _ in
+                withUnsafeCurrentTask { $0?.cancel() }
+            }
+        }
+        await #expect(throws: CancellationError.self) { try await task.value }
+        #expect(server.openEdits.isEmpty)
+        #expect(!MockURLProtocol.requests(for: sessionID).contains { $0.path.hasSuffix(":commit") })
+    }
+
+    @Test("A commit that could not be signed was never sent, so the edit is discarded")
+    func commitNeverSent() async throws {
+        let server = StatefulPlayServer(["production": []])
+        let signingFails = Mutex(false)
+        let (session, sessionID) = server.session()
+        let client = GooglePlayClient(
+            tokenProvider: {
+                if signingFails.withLock({ fails in
+                    defer { fails = false }
+                    return fails
+                }) {
+                    throw GoogleAPIError.jwtGenerationFailed(underlying: CocoaError(.featureUnsupported))
+                }
+                return "test-token"
+            }, session: session)
+
+        await #expect(throws: GoogleAPIError.self) {
+            try await client.withCommittedEdit(packageName: "com.example.app") { _ in signingFails.withLock { $0 = true } }
+        }
+        #expect(server.openEdits.isEmpty)
+        #expect(!MockURLProtocol.requests(for: sessionID).contains { $0.path.hasSuffix(":commit") })
     }
 }
