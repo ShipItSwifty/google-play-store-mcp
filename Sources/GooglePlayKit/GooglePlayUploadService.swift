@@ -252,10 +252,18 @@ public struct GooglePlayUploadService: Sendable {
             userFraction: (status == .inProgress || status == .halted) ? userFraction : nil,
             releaseNotes: releaseNotes.isEmpty ? nil : releaseNotes
         )
+        // Setting a track replaces all of its releases. A staged, halted or draft release sits beside the one
+        // users already have, so that one is sent back. A completed release takes over from all of them.
+        var kept: [GooglePlayRelease] = []
+        if status != .completed {
+            let current: GooglePlayTrack = try await client.get(try client.trackPath(packageName, editId, track))
+            let superseded = GooglePlayClient.supersededStatuses(by: status)
+            kept = (current.releases ?? []).filter { !superseded.contains($0.status) }
+        }
         _ = try await client.setTrack(
             packageName: packageName,
             editId: editId,
-            track: GooglePlayTrack(track: track, releases: [release])
+            track: GooglePlayTrack(track: track, releases: kept + [release])
         )
     }
 
