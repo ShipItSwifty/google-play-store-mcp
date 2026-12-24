@@ -159,7 +159,7 @@ struct GooglePlayUploadServiceTests {
         let (client, sessionID) = makeClient { request in
             let url = request.url?.absoluteString ?? ""
             if url.contains("/upload/") { return .json(#"{"versionCode":1}"#) }
-            if request.httpMethod == "PUT" { return .json(#"{"track":"internal"}"#) }
+            if request.httpMethod == "PUT" || url.contains("/tracks/") { return .json(#"{"track":"internal"}"#) }
             return .json(#"{"id":"e"}"#)
         }
 
@@ -171,6 +171,30 @@ struct GooglePlayUploadServiceTests {
         let body = try #require(put.body.map { String(decoding: $0, as: UTF8.self) })
         #expect(body.contains("userFraction"))
         #expect(body.contains("inProgress"))
+    }
+
+    @Test("a staged rollout keeps the release users already have")
+    func stagedRolloutKeepsCompletedRelease() async throws {
+        let (path, directory) = try makeTempArtifact(named: "app-release.aab")
+        defer { try? FileManager.default.removeItem(at: directory) }
+
+        let (client, sessionID) = makeClient { request in
+            let url = request.url?.absoluteString ?? ""
+            if url.contains("/upload/") { return .json(#"{"versionCode":2}"#) }
+            if request.httpMethod == "GET" {
+                return .json(#"{"track":"production","releases":[{"versionCodes":["1"],"status":"completed"}]}"#)
+            }
+            if request.httpMethod == "PUT" { return .json(#"{"track":"production"}"#) }
+            return .json(#"{"id":"e"}"#)
+        }
+
+        let uploader = GooglePlayUploadService(client: client, packageName: "com.example.app")
+        try await uploader.uploadAndRelease(aabPath: path, track: "production", status: .inProgress, userFraction: 0.1)
+
+        let put = try #require(MockURLProtocol.requests(for: sessionID).first { $0.method == "PUT" })
+        let body = try #require(put.body.map { String(decoding: $0, as: UTF8.self) })
+        #expect(body.contains(#""completed""#))
+        #expect(body.contains(#""inProgress""#))
     }
 
     @Test("a boundary fraction is rejected", arguments: [0.0, 1.0, -0.5, 2.0])

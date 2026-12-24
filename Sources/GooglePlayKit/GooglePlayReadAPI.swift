@@ -398,16 +398,20 @@ extension GooglePlayClient {
                 userFraction: (status == .inProgress || status == .halted) ? userFraction : nil,
                 releaseNotes: releaseNotes ?? source.releaseNotes
             )
-            let superseded: Set<GooglePlayReleaseStatus> =
-                switch status {
-                case .completed: [.completed, .inProgress, .halted]
-                case .inProgress, .halted: [.inProgress, .halted]
-                case .draft: [.draft]
-                }
+            let superseded = Self.supersededStatuses(by: status)
             let kept = (try await destinationTrack.releases ?? []).filter { !superseded.contains($0.status) }
             return try await setTrack(
                 packageName: packageName, editId: editId,
                 track: GooglePlayTrack(track: toTrack, releases: kept + [promoted]))
+        }
+    }
+
+    /// The releases a new release with `status` replaces on its track.
+    static func supersededStatuses(by status: GooglePlayReleaseStatus) -> Set<GooglePlayReleaseStatus> {
+        switch status {
+        case .completed: [.completed, .inProgress, .halted]
+        case .inProgress, .halted: [.inProgress, .halted]
+        case .draft: [.draft]
         }
     }
 
