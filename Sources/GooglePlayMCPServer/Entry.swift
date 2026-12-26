@@ -10,7 +10,9 @@ import FoundationNetworking
 
 /// The server's version, reported over MCP and by `--version`.
 enum GooglePlayMCPVersion {
-    static let current = "0.1.0"
+    // x-release-please-start-version
+    static let current = "0.5.2"
+    // x-release-please-end
 }
 
 /// MCP server exposing the Google Play Developer API — tracks and staged rollouts, uploaded

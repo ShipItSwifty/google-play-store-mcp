@@ -387,7 +387,7 @@ GOOGLE_PLAY_SERVICE_ACCOUNT_JSON_PATH=./service-account.json \
 ```
 
 Without both variables the suite skips with a message naming what is missing, so CI stays green
-without credentials. Run it before tagging. Its vitals test also needs the Play Developer Reporting
+without credentials. Run it before merging a release PR. Its vitals test also needs the Play Developer Reporting
 API enabled for the key's Cloud project.
 
 Adding `GOOGLE_PLAY_LIVE_WRITE_TESTS=1` enables two more tests that exercise the write encoding
@@ -396,8 +396,18 @@ deleted rather than committed, so the app does not change. Still uncovered live:
 end to end, and a real staged rollout being advanced or halted, both of which need a throwaway app
 with an artifact to publish.
 
-## Conventions
+## Commits, PR titles and releases
 
-- Tags and versions are **bare SemVer, no `v` prefix** (`0.1.0`, not `v0.1.0`).
-- No `CHANGELOG.md` — GitHub Releases carry per-tag notes.
-- Bump `GooglePlayMCPVersion.current` only via the release workflow, which stamps it from the tag.
+- **Every commit subject and PR title is a Conventional Commit**: `type: summary` or
+  `type(scope): summary`, with `!` before the colon for a breaking change. This applies to commits
+  pushed straight to `main` too. The `Commit Messages` workflow fails anything else; check locally with
+  `scripts/check-commit-messages.sh "fix: summary"`.
+- **Types.** `feat` (new behavior, minor version), `fix` and `perf` (patch), `deps` (dependency
+  updates, patch; Dependabot uses it) and `revert` are released. `docs`, `chore`, `ci`, `build`,
+  `test`, `refactor` and `style` release nothing on their own. Before 1.0.0 a breaking change bumps
+  the minor version.
+- **Release Please does the releasing.** It keeps a release PR open with the next version; merging
+  that PR tags it and publishes the binaries. Do not edit version numbers, push tags or open a
+  version PR by hand, and do not update version numbers in docs for a release.
+- **Tags and versions are bare SemVer**, never with a `v` prefix.
+- **No `CHANGELOG.md`.** Notes are on each GitHub release.

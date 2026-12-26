@@ -20,8 +20,8 @@ marketplace = load(".claude-plugin/marketplace.json")
 manifest = load("plugins/google-play-store/.claude-plugin/plugin.json")
 mcp = load("plugins/google-play-store/.mcp.json")
 
-# The server's source version is a placeholder the release workflow stamps from the tag,
-# so only the manifest's own version is checked here.
+# Release Please sets the manifest and server source versions together, and the release
+# workflow stamps the source from the tag, so only the manifest's version is checked here.
 if not re.fullmatch(r"\d+\.\d+\.\d+", manifest.get("version", "")):
     errors.append("plugin.json version must be bare SemVer, such as 1.2.3")
 
