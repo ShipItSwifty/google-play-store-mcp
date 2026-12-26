@@ -33,11 +33,32 @@ jobs:
       release_created: ${{ steps.release.outputs.release_created }}
       tag_name: ${{ steps.release.outputs.tag_name }}
     steps:
+      # Tags and releases use GITHUB_TOKEN, whose tag starts no second run of release.yml.
       - uses: googleapis/release-please-action@v5
         id: release
         with:
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
+          skip-github-pull-request: true
+
+      # GitHub runs no checks on a PR opened with GITHUB_TOKEN, and the commit check is required,
+      # so the release PR is opened by a GitHub App. Without one it needs an admin merge.
+      - uses: actions/create-github-app-token@v3
+        id: app-token
+        if: vars.RELEASE_PLEASE_APP_CLIENT_ID != ''
+        with:
+          client-id: ${{ vars.RELEASE_PLEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_PLEASE_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+          permission-issues: write
+
+      - uses: googleapis/release-please-action@v5
+        with:
+          token: ${{ steps.app-token.outputs.token || github.token }}
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
+          skip-github-release: true
 
   # The tag Release Please creates with GITHUB_TOKEN starts no workflow, so publish from here.
   publish:
