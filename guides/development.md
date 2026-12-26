@@ -83,8 +83,10 @@ is something to release. Merge that PR to release: Release Please sets the versi
 and `Entry.swift`, tags it without a `v` prefix and writes the release notes, then `release.yml`
 builds, smoke-tests and attaches the macOS universal and Linux binaries with their checksums.
 
-GitHub starts no workflows for a PR that Release Please opens with `GITHUB_TOKEN`, so the release PR
-shows no checks. It changes only version numbers, on top of a commit that passed.
+The `Conventional Commits` check is required on `main`. GitHub runs no checks on a PR opened with
+`GITHUB_TOKEN`, so set the `RELEASE_PLEASE_APP_CLIENT_ID` variable and the
+`RELEASE_PLEASE_APP_PRIVATE_KEY` secret to a GitHub App installed on this repository, with write
+access to contents, pull requests and issues. Without them the release PR needs an admin merge.
 
 To rebuild the binaries of an existing tag, run the `Release` workflow by hand with that tag. Never
 move a published tag: release a new version instead.
