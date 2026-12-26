@@ -10,12 +10,26 @@ on:
   push:
     tags:
       - '[0-9]+.[0-9]+.[0-9]+'
+  workflow_call:
+    inputs:
+      version:
+        description: Release tag to build and publish
+        required: true
+        type: string
+      keep_release_notes:
+        description: Leave the notes of an existing release as they are
+        type: boolean
+        default: false
   workflow_dispatch:
     inputs:
       version:
         description: Existing release tag to rebuild and publish
         required: true
         type: string
+      keep_release_notes:
+        description: Leave the notes of an existing release as they are
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -223,6 +237,7 @@ jobs:
           subject-path: 'google-play-store-mcp-*.tar.gz'
 
       - name: Generate release notes
+        if: ${{ !inputs.keep_release_notes }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -271,7 +286,7 @@ jobs:
         uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ env.RELEASE_VERSION }}
-          body_path: release_notes.md
+          body_path: ${{ !inputs.keep_release_notes && 'release_notes.md' || '' }}
           files: |
             google-play-store-mcp-*.tar.gz
             google-play-store-mcp-*-checksums.txt

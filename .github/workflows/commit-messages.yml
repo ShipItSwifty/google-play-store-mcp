@@ -1,0 +1,39 @@
+name: Commit Messages
+
+# Release Please reads commit subjects to choose the next version. A squash merge takes the PR
+# title, or the commit subject for a single-commit PR, and a merge commit keeps every subject.
+
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Conventional Commits
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Check the title and commit subjects
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          subjects=()
+          if [ -n "$TITLE" ]; then subjects+=("$TITLE"); fi
+          log=$(git log --no-merges --format=%s "$BASE..$HEAD")
+          while IFS= read -r subject; do
+            if [ -n "$subject" ]; then subjects+=("$subject"); fi
+          done <<< "$log"
+          if ((${#subjects[@]})); then scripts/check-commit-messages.sh "${subjects[@]}"; fi

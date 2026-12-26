@@ -75,21 +75,16 @@ also needs the Play Developer Reporting API enabled.
 
 ## Releasing
 
-Tag with bare SemVer — no `v` prefix:
+Commits and PR titles follow [Conventional Commits](https://www.conventionalcommits.org); the types
+are listed in `AGENTS.md`.
 
-```bash
-git tag -a 0.4.0 -m "Subject line" -m "Release notes: what changed and why."
-git push origin 0.4.0
-```
+After `Build & Test` passes on `main`, `release-please.yml` opens or updates a release PR when there
+is something to release. Merge that PR to release: Release Please sets the version in `plugin.json`
+and `Entry.swift`, tags it without a `v` prefix and writes the release notes, then `release.yml`
+builds, smoke-tests and attaches the macOS universal and Linux binaries with their checksums.
 
-Use an annotated tag with a message body: the release workflow publishes the body as the release
-notes, and a lightweight tag (`git tag 0.4.0`) gets only auto-generated notes. Bump
-`plugins/google-play-store/.claude-plugin/plugin.json` to the same version in the commit being
-tagged, or the workflow's plugin-version check fails.
+GitHub starts no workflows for a PR that Release Please opens with `GITHUB_TOKEN`, so the release PR
+shows no checks. It changes only version numbers, on top of a commit that passed.
 
-The release workflow stamps the version into `Entry.swift`, builds a macOS universal binary and a
-static Linux binary, attests both, and publishes a GitHub release.
-
-Because the version is stamped only in the release build, a binary built from source reports the
-placeholder in `Entry.swift` from `--version` and over MCP, not the latest tag. Check the tag you
-built from with `git describe --tags`.
+To rebuild the binaries of an existing tag, run the `Release` workflow by hand with that tag. Never
+move a published tag: release a new version instead.
